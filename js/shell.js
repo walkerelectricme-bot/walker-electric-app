@@ -3,7 +3,7 @@
  *  - Takes the personal key from ?k= (then hides it from the address bar) and keeps it on the phone.
  *  - Provides google.script.run for the unchanged page script, backed by the offline engine (engine.js).
  *  - Draws the thin sync status line under the header (tap = sync now; v1.3: with slips waiting, it also opens the
- *    Slips waiting to sync screen) and the "New version, tap to refresh" banner.
+ *    Slips waiting to sync screen) and the "Update available — tap to reload" banner.
  *    A new version never swaps in while a form, slip or popup is open, so nothing being typed is lost; the outbox lives
  *    in IndexedDB and survives every update.
  *  - Registers the service worker (sw.js) so the app opens with no signal.
@@ -90,12 +90,14 @@
     var top = document.getElementById('topbar');
     if (!top || document.getElementById('syncline')) return;
     line = el('div', { id: 'syncline', role: 'button', tabindex: '0', 'aria-live': 'polite' }, '<span class="dot"></span><span class="txt"></span>');
-    bar = el('div', { id: 'updbar', role: 'button', tabindex: '0', class: 'hidden' }, 'New version, tap to refresh');
+    bar = el('div', { id: 'updbar', role: 'button', tabindex: '0', class: 'hidden', 'aria-live': 'polite' }, UPDATE_READY);
     top.parentNode.insertBefore(line, top.nextSibling);
     top.parentNode.insertBefore(bar, line.nextSibling);
     line.addEventListener('click', onTapLine);
     line.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onTapLine(); } });
     bar.addEventListener('click', applyUpdate);
+    bar.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); applyUpdate(); } });
+    if (waiting) bar.classList.remove('hidden');
     draw();
     drawTip();
   }
@@ -176,7 +178,9 @@
   }
 
   /* ---------------- Updates (service worker) ---------------- */
+  var UPDATE_READY = 'Update available \u2014 tap to reload';
   var waiting = null;
+  var swReg = null;
   /** Something typed but not saved in a form on the page. */
   function dirty() {
     return Array.prototype.some.call(document.querySelectorAll('#app input, #app textarea, #app select'), function (i) {
@@ -187,9 +191,26 @@
   }
   /** Busy = a popup (job, slip form) is open, a form has unsaved typing, or a save is on its way: never swap versions then. */
   function busy() { return !!(document.getElementById('modalBack') || dirty() || document.querySelector('#app button[disabled]')); }
-  function showUpdate(w) { waiting = w; if (bar) bar.classList.remove('hidden'); }
+  function showUpdate(w) {
+    waiting = w || waiting;
+    if (!bar) return;
+    bar.textContent = UPDATE_READY;
+    bar.classList.remove('hidden');
+  }
+  function watchWorker(w) {
+    if (!w) return;
+    if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(w);
+    w.addEventListener('statechange', function () {
+      if ((w.state === 'installed' || w.state === 'activating') && navigator.serviceWorker.controller) showUpdate(w);
+    });
+  }
+  function checkWaiting(reg) {
+    if (!reg) return;
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+    if (reg.installing) watchWorker(reg.installing);
+  }
   function applyUpdate() {
-    if (!waiting) return;
+    if (!waiting) return false;
     if (busy()) {
       var t = document.getElementById('toast');
       if (t) {
@@ -197,12 +218,23 @@
         t.classList.remove('hidden');
         setTimeout(function () { t.classList.add('hidden'); }, 4000);
       }
+      if (bar) {
+        bar.textContent = UPDATE_READY;
+        bar.classList.remove('hidden');
+      }
       return false;
     }
     var w = waiting; waiting = null;
-    bar.textContent = 'Updating\u2026';
-    w.postMessage({ type: 'SKIP_WAITING' });
+    if (bar) bar.textContent = 'Updating\u2026';
+    try { w.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+    // If the worker already activated, reload so the new shell is what the tech sees. Outbox stays in IndexedDB.
+    setTimeout(function () { location.reload(); }, 400);
     return true;
+  }
+  function pingUpdate() {
+    if (!swReg) return;
+    swReg.update().catch(function () {});
+    checkWaiting(swReg);
   }
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     var reloading = false;
@@ -211,17 +243,14 @@
     });
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').then(function (reg) {
-        if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
-        reg.addEventListener('updatefound', function () {
-          var nw = reg.installing;
-          if (!nw) return;
-          nw.addEventListener('statechange', function () {
-            if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(nw);
-          });
-        });
-        setInterval(function () { reg.update().catch(function () {}); }, 30 * 60 * 1000);
+        swReg = reg;
+        checkWaiting(reg);
+        reg.addEventListener('updatefound', function () { watchWorker(reg.installing); });
+        setInterval(pingUpdate, 5 * 60 * 1000);
       }).catch(function () {});
     });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') pingUpdate(); });
+    window.addEventListener('pageshow', pingUpdate);
   }
 
   /* ---------------- Install tip (v1.1b): only in a browser tab, never in the installed app ---------------- */
@@ -289,6 +318,6 @@
   setInterval(draw, 15 * 1000);
 
   window.WES_SHELL = { urlKey: urlKey, mount: mount, draw: draw, busy: busy, showUpdate: showUpdate, applyUpdate: applyUpdate, keyFrom: keyFrom,
-                    installTip: installTip, drawTip: drawTip };
+                    installTip: installTip, drawTip: drawTip, UPDATE_READY: UPDATE_READY, checkWaiting: checkWaiting };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();

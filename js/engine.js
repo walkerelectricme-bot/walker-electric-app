@@ -6,8 +6,9 @@
  *    changes still waiting in the outbox (timecore.js = the v0.9 rules). Writes (save / edit / delete a block, Clock in,
  *    Clock out) are checked with the same rules, put in the outbox with a client-made ID (UUID) and the phone time,
  *    and synced: right away when there is signal (so a server refusal shows like it did in v0.9), else later.
- *  - Jobs (7 days back to 14 ahead), Odds and Ends, finish lists, points, the v1.2 materials list: shown from the server
- *    when there is signal, from the phone's copy when there is not.
+ *  - Jobs (7 days back to 14 ahead), Odds and Ends, finish lists, points, the v1.2 materials list: shown from the phone's
+ *    copy first when one exists (instant, including with no signal). A stale copy is refreshed from the server in the
+ *    background (stale-while-revalidate); a failed refresh keeps the copy. No copy yet: wait for the server.
  *  - v1.3 completed slips (jobs and Odds and Ends): saved on the phone FIRST (IndexedDB 'slips', the offline slip queue),
  *    then sent: right away when there is signal (a refusal shows on the form like before), else later. Each slip has a
  *    client-made ID (clientSlipId); the server keeps the first result for that ID (Api.gs slipOnce_), so a retry after a
@@ -49,6 +50,7 @@
   var DENIED = /^(NOT_INVITED|BAD_LINK|INACTIVE)$/;
   var NETWORKISH = /^(OFFLINE|ACCESS|SETUP)$/;
   var READ_FRESH_MS = 2 * 60 * 1000;     // a cached read younger than this is shown without asking the server
+  var SWR_AFTER_MS = 15 * 1000;          // v1.9.6: cached copy is shown at once; older than this, refresh in the background
   var FULL_EVERY_MS = 15 * 60 * 1000;    // jobs / odds / finish lists / points refresh
   var PULL_EVERY_MS = 50 * 1000;         // time card refresh when nothing is waiting
   var BATCH = 25;
@@ -62,6 +64,7 @@
   // v1.4 generator service tool
   var KV_KEYS = ['boot', 'time', 'jobs', 'odds', 'finish', 'points', 'mats', 'reads', 'gen', 'genSent', 'timeoff', 'slipsNeeded', 'receipts', 'usage', 'game'];
   var GEN_FRESH_MS = 5 * 60 * 1000;       // the generator copy younger than this opens without asking the server
+  var GEN_SWR_AFTER_MS = 20 * 1000;      // v1.9.6: generator copy is shown at once; older than this, refresh in the background
   var GEN_QUEUED_MSG = 'Saved on this phone. Waiting to upload: it goes to the Generator Service Database by itself when you have signal.';
   var CUST_NEEDS_SIGNAL = 'OFFLINE: Customer info needs signal. It is never saved on this phone.';
   // v1.7 fresh settings: the boot switches this app version knows (a cached boot without one of them is refreshed first)
@@ -163,6 +166,8 @@
     this.slipBusy = {};       // cid -> true while that slip is on its way
     this.slipListeners = [];  // fn(event, item, info) for slips finished or refused in the background
     this.bootListeners = [];  // v1.7: fn(boot) when a fresh boot changed the switches (tools, moderator)
+    this.freshListeners = []; // v1.9.6: fn(event) when a background refresh brought new data
+    this.refreshing = {};     // v1.9.6: in-flight background reads, keyed by fn+args
     this.receipts = [];       // v1.9 offline receipt queue
     this.receiptBusy = {};
     this.receiptListeners = [];
@@ -171,6 +176,13 @@
   Engine.prototype.on = function (fn) { this.listeners.push(fn); };
   /** v1.7: fn(boot) is called when fresh settings from the server change what the screens show (see bootSig). */
   Engine.prototype.onBoot = function (fn) { this.bootListeners.push(fn); };
+  /** v1.9.6: fn({fn, args, data, changed, error, refreshing}) after a background refresh (or when one starts / ends). */
+  Engine.prototype.onFresh = function (fn) { this.freshListeners.push(fn); };
+  Engine.prototype.freshEmit = function (ev) {
+    this.freshListeners.forEach(function (f) { try { f(ev); } catch (e) {} });
+  };
+  Engine.prototype.refreshingN = function () { return Object.keys(this.refreshing || {}).length; };
+  Engine.prototype.swrKey = function (fn, args) { return String(fn || '') + ':' + JSON.stringify(args || []); };
   /** The parts of a boot the screens are drawn from: tool switches and who I am (moderator, owner, name). */
   function bootSig(b) {
     if (!b) return '';
@@ -692,7 +704,10 @@
           }
         });
         self.outbox = self.outbox.filter(function (o) { return !gone[o.cid]; });
-        if (res.time) writes.push(self.setKv('time', res.time));
+        if (res.time) {
+          writes.push(self.setKv('time', res.time));
+          self.freshEmit({ fn: 'apiTimeCard', args: [self.today()], data: null, changed: true }); // v1.9.6: Home / Time redraw from the phone
+        }
         if (res.timeoff) writes.push(self.setKv('timeoff', { at: self.nowMs(), data: res.timeoff })); // v1.8
         if (usage && res.usage && res.usage.cid === usage.cid && (res.usage.status === 'done' || res.usage.skipped)) {
           writes.push(self.usageFlushed(usage)); // v1.9.1
@@ -740,13 +755,18 @@
           var b = self.composeBoot();
           self.bootListeners.forEach(function (f) { try { f(clone(b)); } catch (e) {} });
         }
+        // v1.9.6: Home already painted from the phone's copy; tell it the full snapshot landed.
+        if (s.jobs) self.freshEmit({ fn: 'apiJobs', args: [self.today()], data: s.jobs.days && s.jobs.days[self.today()], changed: true, snapshot: true });
+        if (s.slipsNeeded) self.freshEmit({ fn: 'apiSlipsNeeded', args: [], data: s.slipsNeeded, changed: true, snapshot: true });
+        if (s.time) self.freshEmit({ fn: 'apiTimeCard', args: [self.today()], data: null, changed: true, snapshot: true });
+        if (s.gen) self.freshEmit({ fn: 'apiGenSnapshot', args: [], data: self.genCache() ? self.genView() : null, changed: true, snapshot: true });
         self.emit();
         return s;
       });
     });
   };
 
-  /* ---------------- Reads: server when there is signal, the phone's copy when not ---------------- */
+  /* ---------------- Reads: phone copy first (stale-while-revalidate), the server when there is no copy ---------------- */
 
   Engine.prototype.reads = function () { return this.kv.reads || (this.kv.reads = {}); };
   Engine.prototype.remember = function (k, data) {
@@ -760,11 +780,53 @@
     ['jobs', 'odds', 'finish', 'points', 'mats', 'slipsNeeded', 'receipts'].forEach(function (k) { if (self.kv[k]) self.kv[k].at = 0; });
   };
 
-  /** cached: {at, data} or null. A fresh copy (or no signal) -> the copy; else the server, falling back to the copy. */
-  Engine.prototype.read = function (fn, args, cached, remember, missing) {
+  /**
+   * Background refresh for a cached read. Never rejects. A network error keeps the copy.
+   * remember may return a promise. Deduped per fn+args so Home opening twice does not double-fetch.
+   */
+  Engine.prototype.bgRefresh = function (fn, args, cached, remember, timeoutMs) {
+    var self = this, key = self.swrKey(fn, args);
+    if (self.refreshing[key]) return self.refreshing[key];
+    if (!self.likelyOnline() || self.denied) return Promise.resolve(null);
+    self.freshEmit({ fn: fn, args: args || [], refreshing: true, changed: false });
+    self.refreshing[key] = self.rcall(fn, args, timeoutMs || 12000).then(function (data) {
+      var prev = cached && cached.data;
+      var changed = JSON.stringify(prev === undefined ? null : prev) !== JSON.stringify(data === undefined ? null : data);
+      var saved = remember ? remember(data) : null;
+      return Promise.resolve(saved).then(function () {
+        self.freshEmit({ fn: fn, args: args || [], data: data, changed: changed, refreshing: false });
+        return data;
+      });
+    }, function (e) {
+      self.freshEmit({ fn: fn, args: args || [], error: e, changed: false, refreshing: false });
+      return null;
+    }).then(function (d) {
+      delete self.refreshing[key];
+      return d;
+    });
+    return self.refreshing[key];
+  };
+
+  /**
+   * cached: {at, data} or null. opts: {force} waits for the server (tap / pull refresh).
+   * A copy on the phone is returned at once. If it is older than SWR_AFTER_MS and there is signal, the server
+   * is asked in the background. No copy: wait for the server (or the missing-copy message with no signal).
+   */
+  Engine.prototype.read = function (fn, args, cached, remember, missing, opts) {
     var self = this;
-    if (cached && (self.nowMs() - cached.at < READ_FRESH_MS || !self.likelyOnline())) return Promise.resolve(clone(cached.data));
-    if (!self.likelyOnline()) return Promise.reject(err(missing || NEEDS_SIGNAL, 'OFFLINE'));
+    opts = opts || {};
+    var force = !!opts.force;
+    if (cached && !force) {
+      var age = self.nowMs() - (cached.at || 0);
+      if (self.likelyOnline() && (age >= SWR_AFTER_MS || cached.at === 0)) {
+        self.bgRefresh(fn, args, cached, remember);
+      }
+      return Promise.resolve(clone(cached.data));
+    }
+    if (!self.likelyOnline()) {
+      if (cached) return Promise.resolve(clone(cached.data));
+      return Promise.reject(err(missing || NEEDS_SIGNAL, 'OFFLINE'));
+    }
     return self.rcall(fn, args, 12000).then(function (data) {
       if (remember) remember(data);
       return data;
@@ -775,8 +837,20 @@
     });
   };
 
+  /** Keep the 21-day jobs window in step when one day's live read comes back. */
+  Engine.prototype.jobsRemember = function (ds, d) {
+    var self = this;
+    if (!d || !d.ok) return;
+    self.remember('jobs:' + ds, d);
+    var j = self.kv.jobs;
+    if (j && j.days) {
+      j.days[ds] = d;
+      self.store.put('kv', j, 'jobs');
+    }
+  };
+
   /** The jobs window kept on the phone: 7 days back to 14 days ahead of the last full sync. */
-  Engine.prototype.jobsFor = function (ds) {
+  Engine.prototype.jobsFor = function (ds, force) {
     var self = this, j = self.kv.jobs, r = self.reads()['jobs:' + ds];
     var cached = r || (j && j.days && j.days[ds] ? { at: j.at, data: j.days[ds] } : null);
     if (!cached && !self.likelyOnline()) {
@@ -784,10 +858,10 @@
         message: 'No signal. This phone keeps the jobs from ' +
           (j ? TC.dayLabel(j.from) + ' to ' + TC.dayLabel(j.to) : '7 days back to 14 days ahead once it has synced') + '.' });
     }
-    return self.read('apiJobs', [ds], cached, function (d) { if (d && d.ok) self.remember('jobs:' + ds, d); });
+    return self.read('apiJobs', [ds], cached, function (d) { self.jobsRemember(ds, d); }, null, { force: !!force });
   };
 
-  Engine.prototype.slipsNeeded = function () {
+  Engine.prototype.slipsNeeded = function (force) {
     var self = this, c = self.kv.slipsNeeded, r = self.reads().slipsNeeded;
     var cached = r || (c ? { at: c.at, data: c.data } : null);
     if (!cached && !self.likelyOnline()) {
@@ -797,24 +871,55 @@
     return self.read('apiSlipsNeeded', [], cached, function (d) {
       self.remember('slipsNeeded', d);
       return self.setKv('slipsNeeded', { at: self.nowMs(), data: d });
-    }, 'OFFLINE: No signal. Slips needed show here once this phone has opened Home with signal.');
+    }, 'OFFLINE: No signal. Slips needed show here once this phone has opened Home with signal.', { force: !!force });
   };
 
-  Engine.prototype.weekStrip = function (refDate) {
-    var self = this, ref = TC.normDate(refDate) || self.today();
-    var ws = TC.weekStart(ref), days = [], allCached = true;
+  Engine.prototype.weekDaysCached = function (ref) {
+    var self = this, ws = TC.weekStart(ref), days = [], any = false;
     for (var i = 0; i < 7; i++) {
       var ds = TC.addDays(ws, i), r = self.reads()['jobs:' + ds], j = self.kv.jobs;
       var day = r ? r.data : j && j.days ? j.days[ds] : null;
-      if (!day) allCached = false;
+      if (day) any = true;
       days.push(day);
     }
-    if (self.canLocal(ref) && (allCached || !self.likelyOnline())) return Promise.resolve(self.localStrip(ref, days));
+    return { days: days, any: any };
+  };
+
+  Engine.prototype.weekStrip = function (refDate, force) {
+    var self = this, ref = TC.normDate(refDate) || self.today();
+    var pack = self.weekDaysCached(ref), days = pack.days;
+    var local = self.canLocal(ref) ? self.localStrip(ref, days) : null;
+    function fetchStrip() {
+      return self.rcall('apiWeekStrip', [refDate], 12000).catch(function (e) {
+        if (NETWORKISH.test(e.code || '') && local) return local;
+        if (NETWORKISH.test(e.code || '')) throw err(NEEDS_SIGNAL, 'OFFLINE');
+        throw e;
+      });
+    }
+    if (force) {
+      if (!self.likelyOnline()) {
+        if (local) return Promise.resolve(local);
+        return Promise.reject(err(NEEDS_SIGNAL, 'OFFLINE'));
+      }
+      return fetchStrip().then(function (d) {
+        if (d) self.remember('week:' + ref, d);
+        return d;
+      });
+    }
+    // v1.9.6: any local week (time card + whatever job days the phone has) paints at once.
+    if (local) {
+      var remembered = self.reads()['week:' + ref];
+      if (self.likelyOnline() && (!remembered || self.nowMs() - remembered.at >= SWR_AFTER_MS)) {
+        self.bgRefresh('apiWeekStrip', [refDate], remembered || { at: 0, data: local }, function (d) {
+          if (d) self.remember('week:' + ref, d);
+        });
+      }
+      return Promise.resolve(clone(local));
+    }
     if (!self.likelyOnline()) return Promise.reject(err(NEEDS_SIGNAL, 'OFFLINE'));
-    return self.rcall('apiWeekStrip', [refDate], 12000).catch(function (e) {
-      if (NETWORKISH.test(e.code || '') && self.canLocal(ref)) return self.localStrip(ref, days);
-      if (NETWORKISH.test(e.code || '')) throw err(NEEDS_SIGNAL, 'OFFLINE');
-      throw e;
+    return fetchStrip().then(function (d) {
+      if (d) self.remember('week:' + ref, d);
+      return d;
     });
   };
   Engine.prototype.localStrip = function (ref, jobDays) {
@@ -1230,16 +1335,41 @@
                 at: c.at, online: self.likelyOnline(), phone: true };
     return d;
   };
-  Engine.prototype.genSnapshot = function (force) {
+  Engine.prototype.genRefresh = function () {
     var self = this, c = self.genCache();
-    if (c && ((!force && self.nowMs() - c.at < GEN_FRESH_MS) || !self.likelyOnline())) return Promise.resolve(self.genView());
-    if (!self.likelyOnline()) return Promise.reject(err(GEN_NO_COPY, 'OFFLINE'));
     return self.rcall('apiGenSnapshot', [c ? c.data.version : ''], 30000).then(function (d) {
       return self.genStore(d).then(function () {
         if (!self.genCache()) throw err('The generator tool is not turned on for you yet.');
         return self.genView();
       });
-    }, function (e) {
+    });
+  };
+  Engine.prototype.genSnapshot = function (force) {
+    var self = this, c = self.genCache();
+    if (c && !force) {
+      var age = self.nowMs() - (c.at || 0);
+      if (self.likelyOnline() && (age >= GEN_SWR_AFTER_MS || c.at === 0)) {
+        var key = self.swrKey('apiGenSnapshot', []);
+        if (!self.refreshing[key]) {
+          self.freshEmit({ fn: 'apiGenSnapshot', args: [], refreshing: true, changed: false });
+          self.refreshing[key] = self.genRefresh().then(function (view) {
+            var changed = !c.data || (view && view.version !== c.data.version);
+            self.freshEmit({ fn: 'apiGenSnapshot', args: [], data: view, changed: !!changed, refreshing: false });
+            return view;
+          }, function (e) {
+            if (/not turned on/i.test(e.message || '')) { delete self.kv.gen; self.store.del('kv', 'gen'); }
+            self.freshEmit({ fn: 'apiGenSnapshot', args: [], error: e, changed: false, refreshing: false });
+            return null;
+          }).then(function (d) { delete self.refreshing[key]; return d; });
+        }
+      }
+      return Promise.resolve(self.genView());
+    }
+    if (!self.likelyOnline()) {
+      if (c) return Promise.resolve(self.genView());
+      return Promise.reject(err(GEN_NO_COPY, 'OFFLINE'));
+    }
+    return self.genRefresh().catch(function (e) {
       if (NETWORKISH.test(e.code || '') && self.genCache()) return self.genView();
       if (NETWORKISH.test(e.code || '')) throw err(GEN_NO_COPY, 'OFFLINE');
       if (/not turned on/i.test(e.message || '')) { delete self.kv.gen; self.store.del('kv', 'gen'); }
@@ -1574,7 +1704,12 @@
       d.receipts = local.concat(d.receipts || []);
       return d;
     }
-    if (cached && cached.data && (self.nowMs() - cached.at < READ_FRESH_MS || !self.likelyOnline())) return Promise.resolve(merge(cached.data));
+    if (cached && cached.data) {
+      return self.read('apiReceiptList', [], cached, function (d) {
+        var wrap = self.kv.receipts && self.kv.receipts.data ? Object.assign({}, self.kv.receipts.data, { list: d }) : { list: d };
+        self.setKv('receipts', { at: self.nowMs(), data: wrap });
+      }).then(function (d) { return merge(d); });
+    }
     if (!self.likelyOnline()) {
       return Promise.resolve(merge({ ok: true, receipts: [], all: false, mode: (self.kv.boot && self.kv.boot.receiptsMode) || 'off',
         message: 'No signal. Receipts already on the server show here once this phone has opened Receipt with signal.' }));
@@ -1592,9 +1727,14 @@
     var self = this;
     var snap = self.kv.receipts && self.kv.receipts.data && self.kv.receipts.data.jobs;
     var cached = snap ? { at: self.kv.receipts.at, data: snap } : null;
-    if (cached && (self.nowMs() - cached.at < READ_FRESH_MS || !self.likelyOnline())) return Promise.resolve(clone(cached.data));
+    if (cached) {
+      return self.read('apiReceiptJobs', [], cached, function (d) {
+        var wrap = self.kv.receipts && self.kv.receipts.data ? Object.assign({}, self.kv.receipts.data, { jobs: d }) : { jobs: d };
+        self.setKv('receipts', { at: self.nowMs(), data: wrap });
+      });
+    }
     if (!self.likelyOnline()) {
-      return Promise.resolve(cached && cached.data ? clone(cached.data) : { today: [], slipsNeeded: [], recent: [],
+      return Promise.resolve({ today: [], slipsNeeded: [], recent: [],
         message: 'No signal. Job suggestions show here once this phone has opened Receipt with signal.' });
     }
     return self.read('apiReceiptJobs', [], cached, function (d) {
@@ -1621,7 +1761,7 @@
         case 'apiTimeCard':
           if (mine(args[1]) && self.canLocal(args[0])) return self.card(args[0]);
           return self.passthrough(fn, args);
-        case 'apiWeekStrip': return self.weekStrip(args[0]);
+        case 'apiWeekStrip': return self.weekStrip(args[0], args[1] === 'refresh');
         case 'apiSaveEntry':
           if (mine(args[0] && args[0].email) && self.timeData()) return self.saveEntry(args[0]);
           return self.passthrough(fn, args);
@@ -1632,8 +1772,8 @@
           return own ? self.deleteEntry(args[0], args[1]) : self.passthrough(fn, args);
         }
         case 'apiEntryHistory': return self.history(args[0]);
-        case 'apiJobs': return self.jobsFor(TC.normDate(args[0]) || self.today());
-        case 'apiSlipsNeeded': return self.slipsNeeded();
+        case 'apiJobs': return self.jobsFor(TC.normDate(args[0]) || self.today(), args[1] === 'refresh');
+        case 'apiSlipsNeeded': return self.slipsNeeded(args[0] === 'refresh');
         case 'apiJobDetail': {
           var k = 'job:' + args[0] + '|' + (args[1] || '');
           return self.read(fn, args, self.reads()[k], function (d) { self.remember(k, d); },
@@ -1701,5 +1841,6 @@
   };
 
   return { Engine: Engine, BOOT_KEYS: BOOT_KEYS, bootSig: bootSig, statusLine: statusLine, applyOp: applyOp, GEN_QUEUED_MSG: GEN_QUEUED_MSG, uuid: uuid, hash: hash, NEEDS_SIGNAL: NEEDS_SIGNAL, CUST_NEEDS_SIGNAL: CUST_NEEDS_SIGNAL, QUEUED_MSG: QUEUED_MSG,
-           slipBackoff: slipBackoff, slipFailKind: slipFailKind, SLIP_BACKOFF_MS: SLIP_BACKOFF_MS, SLIP_QUEUED_MSG: SLIP_QUEUED_MSG };
+           slipBackoff: slipBackoff, slipFailKind: slipFailKind, SLIP_BACKOFF_MS: SLIP_BACKOFF_MS, SLIP_QUEUED_MSG: SLIP_QUEUED_MSG,
+           SWR_AFTER_MS: SWR_AFTER_MS, GEN_SWR_AFTER_MS: GEN_SWR_AFTER_MS, READ_FRESH_MS: READ_FRESH_MS };
 });
