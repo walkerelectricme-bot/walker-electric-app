@@ -146,6 +146,11 @@
   .tile .ts { font-size:13px; color:var(--muted); line-height:1.25; }
   .tile:active .ts { color:var(--paper); }
   .tile.soon { border-style:dashed; }
+  /* v1.9.6: Generators pinned at the top of Tools (most-used tool) */
+  .tile.pin { grid-column:1 / -1; min-height:88px; flex-direction:row; align-items:center; gap:12px; }
+  .tile.pin svg { width:40px; height:40px; flex:none; }
+  .freshcue { cursor:pointer; }
+  .freshcue.busy { opacity:.7; }
   .tile .badge { position:absolute; top:8px; right:8px; font-size:11px; font-weight:800; padding:2px 7px; border-radius:10px;
     background:var(--ink); color:var(--paper); text-transform:uppercase; letter-spacing:.3px; }
   .placeholder { text-align:center; padding:28px 16px; }
@@ -725,7 +730,8 @@
         '<span class="tap" aria-hidden="true">&#8250;</span></span></div>' + todaySummary(tc) +
         '<div id="streakRisk"></div>' +
         '<p class="muted small" style="margin:4px 0 0">' + (tc.todayEntry ? 'Tap to edit today\'s time' : 'Tap to log today\'s time') + '</p></div>' +
-      '<div class="card"><div class="card-head"><h3 id="jobsHead">Today\'s jobs</h3><span class="muted small">WES calendar</span></div>' +
+      '<div class="card"><div class="card-head"><h3 id="jobsHead">Today\'s jobs</h3>' +
+        '<span class="muted small freshcue" id="jobsFresh" role="button" tabindex="0" title="Tap to refresh">WES calendar</span></div>' +
         '<div id="jobs"><div class="loading">Loading jobs&#x2026;</div></div>' +
         '<p class="muted small">Tap a job for its notes, finish list and the completed slip. New jobs: Tools &gt; Work order generator. Any-time work: Tools &gt; Odds and Ends.</p></div>' +
       '<div class="card"><div class="card-head"><button class="btn small" id="wkPrev" aria-label="Previous week">&#8249;</button>' +
@@ -742,30 +748,55 @@
     loadWeekStrip();
     homeV17(); // v1.7 ui-hook
     slipsNeededHome(); // v1.8 sn-hook
+    homeGenShortcut(); // v1.9.6: 1-tap Generators from Home
+    wireJobsFresh();
     // fresh numbers (a crew mate's slip may have earned me a point); my own only
     if (S.points) call('apiPoints').then(function (p) { S.points = p; drawPill(); if ($('#streakRisk')) drawRisk(); }).catch(function () {});
   }
-  /** v0.8: the only points text on Home is the end-of-day "streak at risk" note inside the time card. */
-  function drawRisk() {
-    var P = S.points && S.points.enabled ? S.points : null, el = $('#streakRisk');
-    if (!el) return;
-    el.innerHTML = P && P.streak.atRisk ? '<div class="note warn" id="streakAtRisk">Your ' + esc(P.streak.count) +
-      '-day streak is at risk. Log today\'s time before midnight to keep it.</div>' : '';
+  function setJobsFresh(busy) {
+    var el = $('#jobsFresh'); if (!el) return;
+    el.textContent = busy ? 'Updating\u2026' : 'WES calendar';
+    el.classList.toggle('busy', !!busy);
   }
-  function loadJobs(ds) {
-    call('apiJobs', ds).then(function (j) {
-      var el = $('#jobs'); if (!el) return;
-      $('#jobsHead').textContent = ds === S.boot.today ? 'Today\'s jobs' : 'Jobs ' + j.dateLabel;
-      S.jobs = j.ok ? j.events : [];
-      el.innerHTML = jobsHtml(j);
+  function wireJobsFresh() {
+    var el = $('#jobsFresh'); if (!el) return;
+    var goRefresh = function () {
+      setJobsFresh(true);
+      call('apiJobs', S.homeDay, 'refresh').then(function (j) { applyJobs(S.homeDay, j); setJobsFresh(false); })
+        .catch(function () { setJobsFresh(false); });
+      call('apiSlipsNeeded', 'refresh').then(function (j) { applySlipsNeeded(j); }).catch(function () {});
+      call('apiWeekStrip', S.homeWeek, 'refresh').then(function (w) { applyWeekStrip(w); }).catch(function () {});
+    };
+    el.onclick = goRefresh;
+    el.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); goRefresh(); } };
+  }
+  function homeGenShortcut() {
+    if (!genOn() || $('#homeGen')) return;
+    var ver = $('#homeVer');
+    var html = '<a class="drill" id="homeGen" href="#tool/generators"><span>Generator service</span><span class="val">Today\'s loop</span></a>';
+    if (ver) ver.insertAdjacentHTML('beforebegin', html);
+    else app.insertAdjacentHTML('beforeend', html);
+  }
+  function keepScroll(fn) {
+    var y = window.scrollY || window.pageYOffset || 0;
+    fn();
+    window.scrollTo(0, y);
+  }
+  function applyJobs(ds, j) {
+    if (ds !== S.homeDay) return;
+    var el = $('#jobs'); if (!el) return;
+    if ($('#jobsHead')) $('#jobsHead').textContent = ds === S.boot.today ? 'Today\'s jobs' : 'Jobs ' + (j && j.dateLabel || '');
+    S.jobs = j && j.ok ? j.events : [];
+    keepScroll(function () {
+      el.innerHTML = jobsHtml(j || { ok: false, message: 'Jobs could not be loaded.', events: [] });
       wireJobs(el);
       slipQMarkJobs(el); // v1.3 slipq-hook
-    }).catch(function (err) { var el = $('#jobs'); if (el) el.innerHTML = '<p class="muted">' + esc(errMsg(err)) + '</p>'; });
+    });
   }
-  function loadWeekStrip() {
-    call('apiWeekStrip', S.homeWeek).then(function (w) {
-      var el = $('#weekStrip'); if (!el) return;
-      $('#wkLabel').textContent = w.isCurrent ? 'This week' : w.label;
+  function applyWeekStrip(w) {
+    var el = $('#weekStrip'); if (!el || !w) return;
+    if ($('#wkLabel')) $('#wkLabel').textContent = w.isCurrent ? 'This week' : w.label;
+    keepScroll(function () {
       el.innerHTML = '<div class="week">' + w.days.map(function (d) {
         return '<button class="d' + (d.isToday ? ' today' : '') + (d.date === S.homeDay ? ' sel' : '') + '" data-date="' + esc(d.date) + '">' +
           '<span class="dw">' + esc(d.dow) + '</span><span class="dn">' + d.dayNum + '</span>' +
@@ -776,12 +807,40 @@
         btn.onclick = function () {
           S.homeDay = btn.getAttribute('data-date');
           $all('.week .d', el).forEach(function (x) { x.classList.toggle('sel', x === btn); });
-          $('#jobs').innerHTML = '<div class="loading">Loading jobs&#x2026;</div>';
           loadJobs(S.homeDay);
         };
       });
-      $('#wkPrev').onclick = function () { S.homeWeek = w.prev; loadWeekStrip(); };
-      $('#wkNext').onclick = function () { S.homeWeek = w.next; loadWeekStrip(); };
+      if ($('#wkPrev')) $('#wkPrev').onclick = function () { S.homeWeek = w.prev; loadWeekStrip(); };
+      if ($('#wkNext')) $('#wkNext').onclick = function () { S.homeWeek = w.next; loadWeekStrip(); };
+    });
+  }
+  function applySlipsNeeded(j) {
+    var box = $('#slipsNeeded'); if (!box) return;
+    S.slipsNeeded = j && j.ok ? (j.events || []) : [];
+    keepScroll(function () {
+      box.innerHTML = slipsNeededHtml(j);
+      var n = j && j.ok ? (j.count || S.slipsNeeded.length) : 0;
+      var cnt = $('#slipsNeededCount');
+      if (cnt) cnt.textContent = j && j.ok ? (n ? (n + (n === 1 ? ' slip' : ' slips')) : '') : '';
+      wireSlipsNeeded(box);
+      slipsNeededMark(box);
+    });
+  }
+  /** v0.8: the only points text on Home is the end-of-day "streak at risk" note inside the time card. */
+  function drawRisk() {
+    var P = S.points && S.points.enabled ? S.points : null, el = $('#streakRisk');
+    if (!el) return;
+    el.innerHTML = P && P.streak.atRisk ? '<div class="note warn" id="streakAtRisk">Your ' + esc(P.streak.count) +
+      '-day streak is at risk. Log today\'s time before midnight to keep it.</div>' : '';
+  }
+  function loadJobs(ds) {
+    call('apiJobs', ds).then(function (j) {
+      applyJobs(ds, j);
+    }).catch(function (err) { var el = $('#jobs'); if (el && ds === S.homeDay) el.innerHTML = '<p class="muted">' + esc(errMsg(err)) + '</p>'; });
+  }
+  function loadWeekStrip() {
+    call('apiWeekStrip', S.homeWeek).then(function (w) {
+      applyWeekStrip(w);
     }).catch(fail);
   }
 
@@ -1112,13 +1171,14 @@
     { id: 'odds', title: 'Odds and Ends', subtitle: 'Unscheduled and any-time jobs: write a slip or schedule it', icon: 'odds',
       action: { type: 'page', render: function (a, b) { renderOdds(a, b); } } }
   ];
-  function toolTile(t) {
+  function toolTile(t, pin) {
     var a = t.action, inner = ICONS[t.icon] + '<span class="tt">' + esc(t.title) + '</span><span class="ts">' + esc(t.subtitle) + '</span>';
+    var cls = 'tile' + (pin ? ' pin' : '') + (a.type === 'soon' ? ' soon' : '');
     if (a.type === 'link') {
-      return '<a class="tile" data-tool="' + esc(t.id) + '" target="_blank" rel="noopener" href="' + esc(a.url()) + '">' + inner + '</a>';
+      return '<a class="' + cls + '" data-tool="' + esc(t.id) + '" target="_blank" rel="noopener" href="' + esc(a.url()) + '">' + inner + '</a>';
     }
-    if (a.type === 'page') return '<a class="tile" data-tool="' + esc(t.id) + '" href="#tool/' + esc(t.id) + '">' + inner + '</a>';
-    return '<a class="tile soon" data-tool="' + esc(t.id) + '" href="#tool/' + esc(t.id) + '"><span class="badge">Coming soon</span>' + inner + '</a>';
+    if (a.type === 'page') return '<a class="' + cls + '" data-tool="' + esc(t.id) + '" href="#tool/' + esc(t.id) + '">' + inner + '</a>';
+    return '<a class="' + cls + '" data-tool="' + esc(t.id) + '" href="#tool/' + esc(t.id) + '"><span class="badge">Coming soon</span>' + inner + '</a>';
   }
   function renderTools() {
     matSyncTool(); // v1.2 mat-hook
@@ -1129,8 +1189,10 @@
     recSyncTool(); // v1.9 rec-hook
     sparkySyncTool(); // v1.9.4 sparky-hook
     orderTools(); // v1.9 rec-hook
+    var pin = TOOLS.filter(function (t) { return t.id === 'generators'; })[0];
+    var rest = TOOLS.filter(function (t) { return t.id !== 'generators'; });
     app.innerHTML = '<h1>Tools</h1><p class="sub">Everything else Walker Electric uses</p>' +
-      '<div class="tools" id="toolGrid">' + TOOLS.map(toolTile).join('') + '</div>' +
+      '<div class="tools" id="toolGrid">' + (pin ? toolTile(pin, true) : '') + rest.map(function (t) { return toolTile(t); }).join('') + '</div>' +
       '<p class="muted small" style="margin-top:12px">The Generator Service app opens in a new tab and is still a separate app for now.</p>';
     genToolsNote(); // v1.4 gen-hook
   }
@@ -1787,7 +1849,16 @@
   }
 
   /* ================= Time card (nested) ================= */
+  function localTimeCard(refDate) {
+    var eng = window.WES_ENGINE;
+    if (eng && typeof eng.canLocal === 'function' && eng.canLocal(refDate || (S.boot && S.boot.today)) && typeof eng.card === 'function') {
+      try { return eng.card(refDate || S.boot.today); } catch (e) {}
+    }
+    return null;
+  }
   function renderTime() {
+    var local = localTimeCard(S.boot && S.boot.today);
+    if (local) S.tc = local;
     var tc = S.tc, to = tc.timeOff;
     var offSum = 'Sick ' + to.sick.used + ' \u00b7 Vac ' + to.vacation.used;
     app.innerHTML = '<h1>Time card</h1><p class="sub">' + esc(longDate(tc.today)) + '</p>' +
@@ -1803,8 +1874,9 @@
   /** My week, or (moderators) someone else's week: #week/<date>/<email> */
   function renderWeek(refDate, email) {
     var mine = !email || email === S.boot.user.email;
-    app.innerHTML = '<div class="loading">Loading&#x2026;</div>';
-    call('apiTimeCard', refDate || '', mine ? '' : email).then(function (tc) {
+    var local = mine ? localTimeCard(refDate || S.boot.today) : null;
+    if (!local) app.innerHTML = '<div class="loading">Loading&#x2026;</div>';
+    (local ? Promise.resolve(local) : call('apiTimeCard', refDate || '', mine ? '' : email)).then(function (tc) {
       if (mine && tc.week.isCurrent) S.tc = tc;
       var w = tc.week, base = mine ? '' : '/' + encodeURIComponent(email);
       var rows = w.days.map(function (d) {
@@ -1853,8 +1925,9 @@
   function renderLog(date, email) {
     date = date || S.boot.today;
     var mine = !email || email === S.boot.user.email;
-    app.innerHTML = '<div class="loading">Loading&#x2026;</div>';
-    call('apiTimeCard', date, mine ? '' : email).then(function (tc) {
+    var local = mine ? localTimeCard(date) : null;
+    if (!local) app.innerHTML = '<div class="loading">Loading&#x2026;</div>';
+    (local ? Promise.resolve(local) : call('apiTimeCard', date, mine ? '' : email)).then(function (tc) {
       if (mine && tc.week.isCurrent) S.tc = tc;
       var day = findDay(tc, date);
       if (!day || !day.blocks.length) drawLog(date, null, mine ? '' : email, tc, day);
@@ -1865,8 +1938,9 @@
   /** #blk/<date>/<entryId | new>[/<email>] : one block. */
   function renderBlock(date, id, email) {
     var mine = !email || email === S.boot.user.email, base = mine ? '' : '/' + encodeURIComponent(email);
-    app.innerHTML = '<div class="loading">Loading&#x2026;</div>';
-    call('apiTimeCard', date, mine ? '' : email).then(function (tc) {
+    var local = mine ? localTimeCard(date) : null;
+    if (!local) app.innerHTML = '<div class="loading">Loading&#x2026;</div>';
+    (local ? Promise.resolve(local) : call('apiTimeCard', date, mine ? '' : email)).then(function (tc) {
       var day = findDay(tc, date), e = null;
       if (day && id !== 'new') day.blocks.forEach(function (b) { if (b.id === id) e = b; });
       if (id !== 'new' && !e) { toast('That block was not found.'); go('#log/' + date + base); return; }
@@ -2539,6 +2613,12 @@
   function genDaySave(d) { lsSet('gen.day', JSON.stringify(d)); }
   function genLoad(force) {
     return call('apiGenSnapshot', force ? 'refresh' : '').then(function (g) { S.gen = g; return g; });
+  }
+  function genBusyScreen() {
+    var p = hashParts();
+    if ((p[0] || '') !== 'tool' || p[1] !== 'generators') return true;
+    var a = p[2] || '';
+    return a === 'service' || a === 'reorder' || a === 'editcust' || a === 'pin' || a === 'add' || a === 'loop' || !!modalEl;
   }
   function genEnc(s) { return encodeURIComponent(String(s || '')); }
   function genName(G, gid) {
@@ -4473,6 +4553,61 @@
   if (window.WES_ENGINE && typeof window.WES_ENGINE.onBoot === 'function') {
     window.WES_ENGINE.onBoot(function (b) { setTimeout(function () { bootApply(b); }, 0); });
   }
+  /** v1.9.6: a background refresh landed. Redraw Home / Time / Generators in place; never over a popup or a form. */
+  function onFreshData(ev) {
+    if (!ev || !S.boot) return;
+    var page = hashParts()[0] || 'home';
+    var typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (ev.refreshing && (ev.fn === 'apiJobs' || ev.fn === 'apiSlipsNeeded' || ev.fn === 'apiWeekStrip')) setJobsFresh(true);
+    if (ev.refreshing === false && window.WES_ENGINE && window.WES_ENGINE.refreshingN && window.WES_ENGINE.refreshingN() === 0) setJobsFresh(false);
+    if (ev.refreshing && !ev.data && !ev.error) return;
+    if (modalEl || typing) return;
+    if (ev.fn === 'apiJobs' && page === 'home') {
+      var ds = (ev.args && ev.args[0]) || S.homeDay;
+      if (ev.snapshot) loadJobs(S.homeDay);
+      else if (ds === S.homeDay && ev.data) applyJobs(ds, ev.data);
+      else if (ds === S.homeDay) loadJobs(S.homeDay);
+      if (ev.changed) loadWeekStrip();
+      return;
+    }
+    if (ev.fn === 'apiSlipsNeeded' && page === 'home') {
+      if (ev.data) applySlipsNeeded(ev.data);
+      else loadSlipsNeeded();
+      return;
+    }
+    if (ev.fn === 'apiWeekStrip' && page === 'home' && ev.data) {
+      applyWeekStrip(ev.data);
+      return;
+    }
+    if (ev.fn === 'apiPoints' && ev.data) {
+      S.points = ev.data; drawPill(); if ($('#streakRisk')) drawRisk();
+      return;
+    }
+    if (ev.fn === 'apiTimeCard') {
+      var local = localTimeCard(S.boot.today);
+      if (local) S.tc = local;
+      if (page === 'time') renderTime();
+      else if (page === 'home') keepScroll(function () { renderHome(); });
+      else if (page === 'week' || page === 'log') route();
+      return;
+    }
+    if (ev.fn === 'apiTimeOffMine' && page === 'timeoff') {
+      call('apiTimeOffMine').then(function (d) {
+        S.timeOffMine = d;
+        var el = $('#toffMine'); if (!el) return;
+        el.innerHTML = timeOffMineHtml(d);
+      }).catch(function () {});
+      return;
+    }
+    if (ev.fn === 'apiGenSnapshot' && page === 'tool' && hashParts()[1] === 'generators' && !genBusyScreen()) {
+      if (ev.data) S.gen = ev.data;
+      var p = hashParts();
+      renderGen(p[2], p[3]);
+    }
+  }
+  if (window.WES_ENGINE && typeof window.WES_ENGINE.onFresh === 'function') {
+    window.WES_ENGINE.onFresh(function (ev) { setTimeout(function () { onFreshData(ev); }, 0); });
+  }
   window.WES_BOOT_TEST = { apply: bootApply };
 
   /* ---- v1.7 celebration and the bigger Home time card (Doug, Nov 11) ----
@@ -4614,11 +4749,14 @@
   function timeOffMinePanel() {
     if (!timeOffOn()) return;
     var back = $('a.btn.block[href="#time"]');
-    var box = document.createElement('div');
-    box.id = 'toffMine';
-    box.innerHTML = '<div class="loading">Loading requests&#x2026;</div>';
-    if (back) app.insertBefore(box, back);
-    else app.appendChild(box);
+    var box = $('#toffMine');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'toffMine';
+      if (back) app.insertBefore(box, back);
+      else app.appendChild(box);
+    }
+    if (!box.innerHTML) box.innerHTML = '<div class="loading">Loading requests&#x2026;</div>';
     call('apiTimeOffMine').then(function (d) {
       S.timeOffMine = d;
       var el = $('#toffMine'); if (!el) return;
@@ -4834,14 +4972,7 @@
     var el = $('#slipsNeeded'); if (!el) return;
     if (!slipsNeededOn()) { var c = $('#slipsNeededCard'); if (c && c.parentNode) c.parentNode.removeChild(c); return; }
     call('apiSlipsNeeded').then(function (j) {
-      var box = $('#slipsNeeded'); if (!box) return;
-      S.slipsNeeded = j && j.ok ? (j.events || []) : [];
-      box.innerHTML = slipsNeededHtml(j);
-      var n = j && j.ok ? (j.count || S.slipsNeeded.length) : 0;
-      var cnt = $('#slipsNeededCount');
-      if (cnt) cnt.textContent = j && j.ok ? (n ? (n + (n === 1 ? ' slip' : ' slips')) : '') : '';
-      wireSlipsNeeded(box);
-      slipsNeededMark(box);
+      applySlipsNeeded(j);
     }).catch(function (err) {
       var box = $('#slipsNeeded'); if (box) box.innerHTML = '<p class="muted">' + esc(errMsg(err)) + '</p>';
     });
@@ -4908,7 +5039,7 @@
    * Tools tiles are sorted by S.boot.toolsOrder (Settings TOOLS_ORDER). Hooks end in "// v1.9 rec-hook".
    */
   ICONS.receipt = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10v18l-2-1-2 1-2-1-2 1-2-1z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>';
-  var TOOLS_ORDER_DEFAULT = ['receipt', 'customers', 'generators', 'pending', 'odds', 'finish', 'gallery', 'workorders', 'vehicles', 'materials'];
+  var TOOLS_ORDER_DEFAULT = ['generators', 'pending', 'odds', 'finish', 'workorders', 'receipt', 'gallery', 'vehicles', 'materials', 'customers'];
   function receiptsOn() { return !!(S.boot && S.boot.receiptsMode && S.boot.receiptsMode !== 'off'); }
   var REC_TOOL = { id: 'receipt', title: 'Receipt', subtitle: 'Photograph a receipt and send it to the office', icon: 'receipt',
     action: { type: 'page', render: function (a) { renderReceipt(a); } } };
@@ -4918,13 +5049,24 @@
     if (on && i < 0) TOOLS.push(REC_TOOL);
     if (!on && i >= 0) TOOLS.splice(i, 1);
   }
+  function toolUseCount(id) {
+    var eng = window.WES_ENGINE, days = eng && eng.kv && eng.kv.usage && eng.kv.usage.days, n = 0;
+    if (!days) return 0;
+    Object.keys(days).forEach(function (d) { n += Number((days[d] || {})['tool:' + id] || 0); });
+    return n;
+  }
   function orderTools() {
     var raw = (S.boot && S.boot.toolsOrder) || [];
     var ids = Array.isArray(raw) ? raw.slice() : String(raw).split(/[\s,;]+/).filter(String);
     if (!ids.length) ids = TOOLS_ORDER_DEFAULT.slice();
     var rank = {};
     ids.forEach(function (id, i) { rank[String(id).toLowerCase()] = i; });
+    TOOLS_ORDER_DEFAULT.forEach(function (id, i) { if (rank[id] === undefined) rank[id] = 100 + i; });
     TOOLS.sort(function (a, b) {
+      if (a.id === 'generators' && b.id !== 'generators') return -1;
+      if (b.id === 'generators' && a.id !== 'generators') return 1;
+      var ua = toolUseCount(a.id), ub = toolUseCount(b.id);
+      if (ua !== ub) return ub - ua;
       var ia = rank[a.id], ib = rank[b.id];
       if (ia === undefined && ib === undefined) return 0;
       if (ia === undefined) return 1;
