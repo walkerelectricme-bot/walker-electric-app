@@ -146,7 +146,7 @@
   .tile .ts { font-size:13px; color:var(--muted); line-height:1.25; }
   .tile:active .ts { color:var(--paper); }
   .tile.soon { border-style:dashed; }
-  /* v1.9.6: Generators pinned at the top of Tools (most-used tool) */
+  /* v1.9.6 / v1.9.7: Generator service and Picture gallery pinned as large featured Tools buttons */
   .tile.pin { grid-column:1 / -1; min-height:88px; flex-direction:row; align-items:center; gap:12px; }
   .tile.pin svg { width:40px; height:40px; flex:none; }
   .freshcue { cursor:pointer; }
@@ -765,7 +765,6 @@
     loadWeekStrip();
     homeV17(); // v1.7 ui-hook
     slipsNeededHome(); // v1.8 sn-hook
-    homeGenShortcut(); // v1.9.6: 1-tap Generators from Home
     wireJobsFresh();
     // fresh numbers (a crew mate's slip may have earned me a point); my own only
     if (S.points) call('apiPoints').then(function (p) { S.points = p; drawPill(); if ($('#streakRisk')) drawRisk(); }).catch(function () {});
@@ -843,13 +842,6 @@
       if (hrs) hrs.textContent = fmtH(runningTodayHours(S.tc)) + ' today';
       if (big && !(S.tc.todayDayType && S.tc.todayDayType !== 'Work')) big.innerHTML = esc(fmtHNum(runningTodayHours(S.tc))) + '<small>hrs</small>';
     }, 30000);
-  }
-  function homeGenShortcut() {
-    if (!genOn() || $('#homeGen')) return;
-    var ver = $('#homeVer');
-    var html = '<a class="drill" id="homeGen" href="#tool/generators"><span>Generator service</span><span class="val">Today\'s loop</span></a>';
-    if (ver) ver.insertAdjacentHTML('beforebegin', html);
-    else app.insertAdjacentHTML('beforeend', html);
   }
   function keepScroll(fn) {
     var y = window.scrollY || window.pageYOffset || 0;
@@ -1263,13 +1255,15 @@
     recSyncTool(); // v1.9 rec-hook
     sparkySyncTool(); // v1.9.4 sparky-hook
     orderTools(); // v1.9 rec-hook
-    var pin = TOOLS.filter(function (t) { return t.id === 'generators'; })[0];
-    var rest = TOOLS.filter(function (t) { return t.id !== 'generators'; });
+    var featured = ['generators', 'gallery'].map(function (id) {
+      return TOOLS.filter(function (t) { return t.id === id; })[0];
+    }).filter(Boolean);
+    var rest = TOOLS.filter(function (t) { return t.id !== 'generators' && t.id !== 'gallery'; });
     var top = rest.filter(function (t) { return !toolInMore(t); });
     var more = rest.filter(toolInMore);
     var moreOpen = lsGet('moreTools') === '1';
     app.innerHTML = '<h1>Tools</h1><p class="sub">Everything else Walker Electric uses</p>' +
-      '<div class="tools" id="toolGrid">' + (pin ? toolTile(pin, true) : '') + top.map(function (t) { return toolTile(t); }).join('') + '</div>' +
+      '<div class="tools" id="toolGrid">' + featured.map(function (t) { return toolTile(t, true); }).join('') + top.map(function (t) { return toolTile(t); }).join('') + '</div>' +
       (more.length ? '<details id="moreTools"' + (moreOpen ? ' open' : '') + '><summary>More tools</summary>' +
         '<div class="tools" id="moreToolGrid">' + more.map(function (t) { return toolTile(t); }).join('') + '</div></details>' : '') +
       '<p class="muted small" style="margin-top:12px">The Generator Service app opens in a new tab and is still a separate app for now.</p>';
@@ -5188,9 +5182,12 @@
     return n;
   }
   /** Rarely used tools start in More tools; anything this phone actually opens rises out. */
-  var TOOLS_MORE_DEFAULT = { receipt:1, workorders:1, materials:1, customers:1, sparky:1 };
+  var TOOLS_MORE_DEFAULT = { receipt:1, workorders:1, materials:1, customers:1, sparky:1, pending:1, finish:1, vehicles:1 };
+  /** v1.9.7: these stay in More tools even if this phone already opened them twice (they were main-grid tools). */
+  var TOOLS_MORE_KEEP = { pending:1, finish:1, vehicles:1 };
   function toolInMore(t) {
-    if (!t || t.id === 'generators' || t.id === 'pending') return false;
+    if (!t || t.id === 'generators' || t.id === 'gallery') return false;
+    if (TOOLS_MORE_KEEP[t.id]) return true;
     if (toolUseCount(t.id) >= 2) return false;
     return !!TOOLS_MORE_DEFAULT[t.id];
   }
