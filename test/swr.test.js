@@ -101,7 +101,7 @@ function makeEngine(store, remote, online) {
   return new WesEngine.Engine({
     store: store,
     remote: remote,
-    version: 'v1.9.6',
+    version: 'v1.9.7',
     isOnline: function () { return online !== false; }
   });
 }

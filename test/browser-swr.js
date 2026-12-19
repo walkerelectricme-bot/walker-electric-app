@@ -1,7 +1,7 @@
 /**
- * Headless Chrome checks for the v1.9.6 polish pass:
+ * Headless Chrome checks for the v1.9.6 / v1.9.7 polish pass:
  * cache-first Home, update banner, Home punch, Generators ergonomics, More tools,
- * and service-worker offline shell.
+ * featured Picture gallery, and service-worker offline shell.
  * Run: node test/browser-swr.js
  */
 'use strict';
@@ -117,29 +117,63 @@ function assert(cond, msg) {
 
   await page.click('a[data-tab="tools"]');
   await page.waitForSelector('#toolGrid .tile.pin[data-tool="generators"]', { timeout: 3000 });
+  var featured = await page.$$eval('#toolGrid .tile.pin', function (els) {
+    return els.map(function (e) {
+      var r = e.getBoundingClientRect();
+      return { id: e.getAttribute('data-tool'), w: Math.round(r.width), h: Math.round(r.height), title: (e.querySelector('.tt') || {}).textContent || '' };
+    });
+  });
+  assert(featured.length === 2 && featured[0].id === 'generators' && featured[1].id === 'gallery',
+    'Generator service and Picture gallery are the two featured Tools buttons');
+  assert(featured[0].w > 300 && featured[1].w > 300 && featured[0].h >= 80 && featured[1].h >= 80,
+    'featured Tools buttons are large full-width cards (' + featured.map(function (f) { return f.id + ' ' + f.w + 'x' + f.h; }).join(', ') + ')');
   var firstTool = await page.$eval('#toolGrid .tile', function (el) { return el.getAttribute('data-tool'); });
   assert(firstTool === 'generators', 'Generators is the first Tools tile');
   var topIds = await page.$$eval('#toolGrid .tile', function (els) { return els.map(function (e) { return e.getAttribute('data-tool'); }); });
   assert(topIds.indexOf('receipt') < 0 && topIds.indexOf('workorders') < 0, 'rarely used tools start out of the top grid');
+  assert(topIds.indexOf('pending') < 0 && topIds.indexOf('finish') < 0 && topIds.indexOf('vehicles') < 0,
+    'Slips waiting to sync, Finish lists, and Vehicles start out of the top grid');
   await page.waitForSelector('#moreTools', { timeout: 2000 });
   var moreClosed = await page.$eval('#moreTools', function (el) { return !el.open; });
   assert(moreClosed, 'More tools starts collapsed');
   await page.click('#moreTools summary');
   var moreIds = await page.$$eval('#moreToolGrid .tile', function (els) { return els.map(function (e) { return e.getAttribute('data-tool'); }); });
   assert(moreIds.indexOf('receipt') >= 0 && moreIds.indexOf('workorders') >= 0, 'More tools expands in one tap and holds Receipt and Work orders');
+  assert(moreIds.indexOf('pending') >= 0 && moreIds.indexOf('finish') >= 0 && moreIds.indexOf('vehicles') >= 0,
+    'expanded More tools shows Slips waiting to sync, Finish lists, and Vehicles');
+  var moreVisible = await page.$$eval('#moreToolGrid .tile', function (els) {
+    return els.filter(function (e) {
+      var id = e.getAttribute('data-tool');
+      return (id === 'pending' || id === 'finish' || id === 'vehicles') && e.getBoundingClientRect().height > 20;
+    }).map(function (e) { return e.getAttribute('data-tool'); });
+  });
+  assert(moreVisible.length === 3, 'tucked tools are visible after expanding More tools');
 
   await page.evaluate(function () {
     window.WES_ENGINE.recordUsage('tool', 'receipt');
     window.WES_ENGINE.recordUsage('tool', 'receipt');
+    window.WES_ENGINE.recordUsage('tool', 'pending');
+    window.WES_ENGINE.recordUsage('tool', 'pending');
+    window.WES_ENGINE.recordUsage('tool', 'finish');
+    window.WES_ENGINE.recordUsage('tool', 'finish');
+    window.WES_ENGINE.recordUsage('tool', 'vehicles');
+    window.WES_ENGINE.recordUsage('tool', 'vehicles');
   });
   await page.click('a[data-tab="home"]');
   await page.click('a[data-tab="tools"]');
   await page.waitForSelector('#toolGrid .tile[data-tool="receipt"]', { timeout: 3000 });
   assert(true, 'a tool this phone actually uses rises out of More tools');
+  var afterUseTop = await page.$$eval('#toolGrid .tile', function (els) { return els.map(function (e) { return e.getAttribute('data-tool'); }); });
+  assert(afterUseTop.indexOf('pending') < 0 && afterUseTop.indexOf('finish') < 0 && afterUseTop.indexOf('vehicles') < 0,
+    'Slips waiting, Finish lists, and Vehicles stay in More tools even after 2+ opens');
 
   await page.click('a[data-tab="home"]');
-  await page.waitForSelector('#homeGen', { timeout: 3000 });
-  assert(true, 'Home has a 1-tap Generator service shortcut');
+  await page.waitForSelector('#homePunch', { timeout: 3000 });
+  var homeHasGen = await page.evaluate(function () {
+    var app = document.getElementById('app');
+    return !!(document.getElementById('homeGen') || (app && /Generator service/.test(app.textContent || '') && app.querySelector('a[href="#tool/generators"]')));
+  });
+  assert(!homeHasGen, 'Home no longer shows the Generator service shortcut');
 
   var tTime = Date.now();
   await page.click('a[data-tab="time"]');
