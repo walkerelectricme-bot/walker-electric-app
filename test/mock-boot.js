@@ -44,9 +44,15 @@
   function gen(ver, name) {
     return {
       version: ver, today: TODAY,
-      customers: { c1: { id: 'c1', name: name, active: true, town: 'Fryeburg' } },
-      generators: { g1: { id: 'g1', cid: 'c1', address: '1 Main St' } },
-      loops: [{ id: 'L1', name: 'Friday loop', active: true, stops: [{ key: 's1', gid: 'g1' }] }],
+      customers: {
+        c1: { id: 'c1', name: name, active: true, town: 'Fryeburg' },
+        c2: { id: 'c2', name: 'Oak Hill Farm', active: true, town: 'Lovell' }
+      },
+      generators: {
+        g1: { id: 'g1', cid: 'c1', address: '1 Main St', serial: 'SN-77881' },
+        g2: { id: 'g2', cid: 'c2', address: '9 Oak St', serial: 'SN-22001' }
+      },
+      loops: [{ id: 'L1', name: 'Friday loop', active: true, stops: [{ key: 's1', gid: 'g1' }, { key: 's2', gid: 'g2' }] }],
       history: {}, done: {}
     };
   }

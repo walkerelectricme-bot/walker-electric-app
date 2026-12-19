@@ -151,6 +151,18 @@
   .tile.pin svg { width:40px; height:40px; flex:none; }
   .freshcue { cursor:pointer; }
   .freshcue.busy { opacity:.7; }
+  /* v1.9.6: Home punch, generator recents/search, More tools */
+  #homePunch { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; }
+  #homePunch .st { font-weight:700; }
+  #homePunch .hrs { color:var(--muted); font-size:14px; }
+  #homePunch .btn { min-height:44px; flex:none; }
+  #genFind { margin:0 0 12px; }
+  #genRecent { display:flex; gap:8px; overflow-x:auto; padding:0 0 10px; -webkit-overflow-scrolling:touch; }
+  #genRecent a { flex:none; border:1.5px solid var(--ink); border-radius:999px; padding:8px 12px; text-decoration:none; font-weight:700; font-size:14px; background:var(--paper); color:var(--ink); }
+  .chip.gen-offline-saved { background:#fff4e0; border-color:#f29900; color:#7a4a00; }
+  #moreTools { margin-top:12px; }
+  #moreTools summary { font-weight:800; padding:12px 2px; cursor:pointer; }
+  #moreTools .tools { margin-top:8px; }
   .tile .badge { position:absolute; top:8px; right:8px; font-size:11px; font-weight:800; padding:2px 7px; border-radius:10px;
     background:var(--ink); color:var(--paper); text-transform:uppercase; letter-spacing:.3px; }
   .placeholder { text-align:center; padding:28px 16px; }
@@ -717,6 +729,8 @@
 
   /* ================= Home ================= */
   function renderHome() {
+    var local = localTimeCard(S.boot && S.boot.today);
+    if (local) S.tc = local;
     var b = S.boot, tc = S.tc, first = b.user.name.split(' ')[0];
     var hr = new Date().getHours();
     var hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
@@ -729,6 +743,7 @@
         '<span class="row">' + (tc.todayEntry ? '<span class="chip">' + esc(tc.todayDayType) + '</span>' : '') +
         '<span class="tap" aria-hidden="true">&#8250;</span></span></div>' + todaySummary(tc) +
         '<div id="streakRisk"></div>' +
+        homePunchHtml(tc) +
         '<p class="muted small" style="margin:4px 0 0">' + (tc.todayEntry ? 'Tap to edit today\'s time' : 'Tap to log today\'s time') + '</p></div>' +
       '<div class="card"><div class="card-head"><h3 id="jobsHead">Today\'s jobs</h3>' +
         '<span class="muted small freshcue" id="jobsFresh" role="button" tabindex="0" title="Tap to refresh">WES calendar</span></div>' +
@@ -739,8 +754,10 @@
         '<div id="weekStrip"><div class="loading">Loading&#x2026;</div></div>' +
         '<p class="muted small">Tap a day to see its jobs.</p></div>';
     var tcEl = $('#timeCard');
-    tcEl.onclick = function () { go('#log/' + tc.today); };
+    tcEl.onclick = function (ev) { if (ev.target.closest && ev.target.closest('#homePunch')) return; go('#log/' + tc.today); };
     tcEl.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go('#log/' + tc.today); } };
+    wireHomePunch();
+    tickHomeHours();
     app.insertAdjacentHTML('beforeend', '<p class="muted small ver" id="homeVer">' + esc(S.boot.app.name) + ' ' + esc(S.boot.app.version) + '</p>');
     drawRisk();
     if (S.glowNext) { var g = S.glowNext; S.glowNext = ''; setTimeout(function () { glow($(g)); }, 30); }
@@ -769,6 +786,63 @@
     };
     el.onclick = goRefresh;
     el.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); goRefresh(); } };
+  }
+  function runningTodayHours(tc) {
+    var h = Number(tc && tc.todayHours) || 0;
+    var op = tc && tc.openBlock;
+    if (op && op.date === tc.today && op.start) {
+      var start = toMin(op.start), now = toMin(nowHm());
+      if (start !== null && now !== null && now >= start) h += (now - start) / 60;
+    }
+    return Math.round(h * 100) / 100;
+  }
+  function homePunchHtml(tc) {
+    var op = tc.openBlock;
+    var live = op && op.date === tc.today;
+    var status = live ? 'Clocked in since ' + op.startLabel
+      : (op ? 'Open block from ' + op.dateLabel : (tc.todayEntry ? 'Today\'s hours' : 'Not clocked in'));
+    var btn = '';
+    if (live) btn = '<button type="button" class="btn primary" id="homeClockOut">Clock out</button>';
+    else if (!op) btn = '<button type="button" class="btn primary" id="homeClockIn">Clock in</button>';
+    else btn = '<a class="btn" id="homeClockFix" href="#blk/' + esc(op.date) + '/' + esc(op.id) + '">Close block</a>';
+    return '<div id="homePunch"><div><div class="st" id="homePunchStatus">' + esc(status) + '</div>' +
+      '<div class="hrs" id="homePunchHours">' + esc(fmtH(runningTodayHours(tc))) + ' today</div></div>' + btn + '</div>';
+  }
+  function wireHomePunch() {
+    var inn = $('#homeClockIn'), out = $('#homeClockOut');
+    function guard(btn, fn) {
+      if (!btn) return;
+      btn.onclick = function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        if (btn.disabled || btn.getAttribute('data-busy') === '1') return;
+        btn.disabled = true; btn.setAttribute('data-busy', '1'); primeAudio();
+        fn(btn);
+      };
+    }
+    guard(inn, function (btn) {
+      call('apiClockIn', '').then(function (r) {
+        if (r.timeCard) S.tc = r.timeCard;
+        toast('Clocked in at ' + r.entry.startLabel + '.', 2500);
+        renderHome();
+      }).catch(function (err) { btn.disabled = false; btn.removeAttribute('data-busy'); fail(err); });
+    });
+    guard(out, function (btn) {
+      call('apiClockOut').then(function (r) {
+        if (r.timeCard) S.tc = r.timeCard;
+        toast('Clocked out. ' + fmtH(r.entry.hours) + ' this block.', 2500);
+        renderHome();
+      }).catch(function (err) { btn.disabled = false; btn.removeAttribute('data-busy'); fail(err); });
+    });
+  }
+  function tickHomeHours() {
+    clearInterval(tickHomeHours._t);
+    tickHomeHours._t = setInterval(function () {
+      if ((hashParts()[0] || 'home') !== 'home' || !S.tc) return;
+      var local = localTimeCard(S.boot.today); if (local) S.tc = local;
+      var hrs = $('#homePunchHours'), big = $('#todayBig');
+      if (hrs) hrs.textContent = fmtH(runningTodayHours(S.tc)) + ' today';
+      if (big && !(S.tc.todayDayType && S.tc.todayDayType !== 'Work')) big.innerHTML = esc(fmtHNum(runningTodayHours(S.tc))) + '<small>hrs</small>';
+    }, 30000);
   }
   function homeGenShortcut() {
     if (!genOn() || $('#homeGen')) return;
@@ -1191,9 +1265,16 @@
     orderTools(); // v1.9 rec-hook
     var pin = TOOLS.filter(function (t) { return t.id === 'generators'; })[0];
     var rest = TOOLS.filter(function (t) { return t.id !== 'generators'; });
+    var top = rest.filter(function (t) { return !toolInMore(t); });
+    var more = rest.filter(toolInMore);
+    var moreOpen = lsGet('moreTools') === '1';
     app.innerHTML = '<h1>Tools</h1><p class="sub">Everything else Walker Electric uses</p>' +
-      '<div class="tools" id="toolGrid">' + (pin ? toolTile(pin, true) : '') + rest.map(function (t) { return toolTile(t); }).join('') + '</div>' +
+      '<div class="tools" id="toolGrid">' + (pin ? toolTile(pin, true) : '') + top.map(function (t) { return toolTile(t); }).join('') + '</div>' +
+      (more.length ? '<details id="moreTools"' + (moreOpen ? ' open' : '') + '><summary>More tools</summary>' +
+        '<div class="tools" id="moreToolGrid">' + more.map(function (t) { return toolTile(t); }).join('') + '</div></details>' : '') +
       '<p class="muted small" style="margin-top:12px">The Generator Service app opens in a new tab and is still a separate app for now.</p>';
+    var det = $('#moreTools');
+    if (det) det.ontoggle = function () { lsSet('moreTools', det.open ? '1' : '0'); };
     genToolsNote(); // v1.4 gen-hook
   }
   function renderToolPage(id, a, b) {
@@ -2686,17 +2767,63 @@
       return { town: t, items: groups[t].sort(function (a, b) { return genCollator(a.name, b.name) || genCollator(a.gid, b.gid); }) };
     }) };
   }
+  function genNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
   /** Search the phone's copy: every word must match the name, address, town, phone, IDs, brand, model or serial. */
   function genSearch(G, q) {
     var words = String(q || '').toLowerCase().split(/\s+/).filter(String);
     if (!words.length) return [];
+    var compact = genNorm(q);
     var out = [];
     Object.keys(G.generators).forEach(function (gid) {
       var g = G.generators[gid], c = G.customers[g.cid] || {};
       var hay = [gid, g.cid, c.name, c.address, c.town, c.phone, String(c.phone || '').replace(/\D/g, ''), g.address, g.brand, g.model, g.serial].join(' ').toLowerCase();
-      if (words.every(function (w) { return hay.indexOf(w) >= 0; })) out.push({ gid: gid, name: c.name || gid, address: g.address || c.address || '', town: c.town || '', active: c.active !== false });
+      var serial = genNorm(g.serial), idn = genNorm(gid);
+      var hit = words.every(function (w) { return hay.indexOf(w) >= 0; }) || (compact && (serial.indexOf(compact) >= 0 || idn.indexOf(compact) >= 0));
+      if (!hit) return;
+      var name = String(c.name || gid).toLowerCase();
+      var rank = (serial && compact && serial.indexOf(compact) === 0) ? 0 : (name.indexOf(words[0]) === 0 ? 1 : 2);
+      out.push({ gid: gid, name: c.name || gid, address: g.address || c.address || '', town: c.town || '', active: c.active !== false, serial: g.serial || '', rank: rank });
     });
-    return out.sort(function (a, b) { return genCollator(a.name, b.name) || genCollator(a.gid, b.gid); }).slice(0, 60);
+    return out.sort(function (a, b) { return (a.rank - b.rank) || genCollator(a.name, b.name) || genCollator(a.gid, b.gid); }).slice(0, 60);
+  }
+  var GEN_RECENT_KEY = 'gen.recent';
+  var GEN_RECENT_MAX = 6;
+  function genRecentList() {
+    var raw = [];
+    try { raw = JSON.parse(lsGet(GEN_RECENT_KEY) || '[]'); } catch (e) { raw = []; }
+    return Array.isArray(raw) ? raw.filter(function (x) { return x && x.gid; }).slice(0, GEN_RECENT_MAX) : [];
+  }
+  function genRemember(G, gid) {
+    if (!gid) return;
+    var g = G && G.generators && G.generators[gid], c = g && G.customers[g.cid];
+    var row = { gid: gid, name: (c && c.name) || gid, serial: (g && g.serial) || '' };
+    var list = genRecentList().filter(function (x) { return x.gid !== gid; });
+    list.unshift(row);
+    lsSet(GEN_RECENT_KEY, JSON.stringify(list.slice(0, GEN_RECENT_MAX)));
+  }
+  function genRecentHtml(G) {
+    var list = genRecentList().filter(function (x) { return G.generators[x.gid]; });
+    if (!list.length) return '';
+    return '<div id="genRecent" aria-label="Recent units">' + list.map(function (x) {
+      return '<a href="#tool/generators/stop/' + genEnc(x.gid) + '">' + esc(x.name) + '</a>';
+    }).join('') + '</div>';
+  }
+  function genFindHtml() {
+    return '<div id="genFind"><label class="field" for="genQuickQ">Find a unit</label>' +
+      '<input type="search" id="genQuickQ" autocomplete="off" enterkeyhint="search" placeholder="Customer name or serial" value="' + esc(S.genQ || '') + '">' +
+      '<div id="genQuickResults"></div></div>';
+  }
+  function genWireFind(G) {
+    var inp = $('#genQuickQ'); if (!inp) return;
+    var draw = function () {
+      S.genQ = inp.value;
+      var box = $('#genQuickResults'); if (!box) return;
+      if (!S.genQ.trim()) { box.innerHTML = ''; return; }
+      var all = genSearch(G, S.genQ), r = all.filter(function (x) { return x.active !== false; });
+      box.innerHTML = r.length ? genResultRows(r, true) : '<p class="muted">No match on this phone\'s list.</p>';
+    };
+    inp.oninput = draw;
+    draw();
   }
   /** A quick check on the phone (the server checks again): access codes, WiFi passwords and key locations stay out. */
   function genLooksLikeCode(text) {
@@ -2712,7 +2839,7 @@
   /* ---- screens ---- */
   function genChips(st) {
     return (st.bad ? '<span class="chip gen-bad">Not saved</span>' : '') +
-      (st.wait ? '<span class="chip gen-wait">Waiting to upload</span>' : '') +
+      (st.wait ? '<span class="chip gen-wait gen-offline-saved">Saved offline — will sync</span>' : '') +
       (!st.wait && st.done ? '<span class="chip solid gen-done">' + esc(st.by.length ? 'Done today: ' + st.by.join(', ') : 'Done today') + '</span>' : '');
   }
   function genTabs(on) {
@@ -2727,7 +2854,7 @@
   function genHead(G, on) {
     var L = G.local || {}, bits = [];
     if (L.phone && !L.online) bits.push('No signal: showing this phone\'s copy');
-    if (L.pending && L.pending.length) bits.push(L.pending.length + (L.pending.length === 1 ? ' service' : ' services') + ' waiting to upload');
+    if (L.pending && L.pending.length) bits.push('Saved offline — will sync' + (L.pending.length > 1 ? ' (' + L.pending.length + ')' : ''));
     return backLink('#tools', 'Tools') + '<h1>Generator service</h1>' + genTabs(on) +
       (bits.length ? '<p class="note gen-offline" id="genOffline">' + esc(bits.join(' \u00b7 ')) + '</p>' : '') +
       ((L.problems || []).length ? '<div class="note gen-badnote" id="genProblems">' + L.problems.map(function (p) {
@@ -2771,11 +2898,12 @@
         '<span class="s">' + esc((l.area ? l.area + ' \u00b7 ' : '') + n + (n === 1 ? ' stop' : ' stops')) + '</span></span>' +
         '<span class="r">' + (d.loopId === l.id ? '<span class="chip solid">Today</span>' : '') + '<span class="tap" aria-hidden="true">&#8250;</span></span></button>';
     };
-    app.innerHTML = genHead(G, '') + '<div class="card"><h3>Which loop are you doing today?</h3>' +
+    app.innerHTML = genHead(G, '') + genRecentHtml(G) + genFindHtml() + '<div class="card"><h3>Which loop are you doing today?</h3>' +
       (act.length ? act.map(row).join('') : '<p class="muted">No loops yet.</p>') +
       (off.length ? '<details class="gen-fold"><summary>Loops turned off (' + off.length + ')</summary>' + off.map(row).join('') + '</details>' : '') +
       '<p class="muted small">Only this phone remembers your pick, for today.</p></div>';
     genWire();
+    genWireFind(G);
     $all('.gen-loop').forEach(function (btn) {
       btn.onclick = function () { var dd = genDay(); dd.loopId = btn.getAttribute('data-loop'); genDaySave(dd); go('#tool/generators'); };
     });
@@ -2797,7 +2925,7 @@
         '<span class="r row">' + navBtn(g.nav) + '<span class="tap" aria-hidden="true">&#8250;</span></span></div>';
     }).join('');
     var linked = stops.filter(function (s) { return s.gid && G.generators[s.gid]; }).length;
-    app.innerHTML = genHead(G, '') + '<div class="card" id="genToday"><div class="card-head"><h3 id="genLoopName">' + esc(loop.name) + '</h3>' +
+    app.innerHTML = genHead(G, '') + genRecentHtml(G) + genFindHtml() + '<div class="card" id="genToday"><div class="card-head"><h3 id="genLoopName">' + esc(loop.name) + '</h3>' +
       '<span class="muted small" id="genProgress">' + done + ' of ' + linked + ' done</span></div>' +
       (d.order[loop.id] ? '<p class="note small" id="genJustToday">Your order for today (this phone only).</p>' : '') +
       (loop.notes ? '<p class="muted small">' + esc(loop.notes) + '</p>' : '') +
@@ -2807,9 +2935,10 @@
       '<button class="btn small" id="genMapBtn" data-go="#tool/generators/map">Map</button>' +
       '<button class="btn small" id="genRefresh">Refresh</button></div></div>';
     genWire();
+    genWireFind(G);
     $('#genRefresh').onclick = function () { renderGen('refresh'); };
     $all('.gen-stop[data-gid]').forEach(function (row) {
-      var open = function () { go('#tool/generators/stop/' + genEnc(row.getAttribute('data-gid'))); };
+      var open = function () { genRemember(G, row.getAttribute('data-gid')); go('#tool/generators/stop/' + genEnc(row.getAttribute('data-gid'))); };
       row.onclick = function (ev) { if (ev.target.closest && ev.target.closest('a')) return; open(); };
       row.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } };
     });
@@ -2830,6 +2959,7 @@
   function genStop(G, gid) {
     var g = G.generators[gid];
     if (!g) { app.innerHTML = genHead(G, '') + '<div class="card"><p>That generator is not on this phone\'s list. Tap Refresh with signal.</p></div>'; genWire(); return; }
+    genRemember(G, gid);
     var c = G.customers[g.cid] || {}, st = genStatus(G, gid, genToday()), hist = G.history[gid] || [];
     var fl = G.fields || [];
     var missing = (g.missing || []).map(function (k) { var f = fl.filter(function (x) { return x.key === k; })[0]; return f ? f.label : k; });
@@ -2992,7 +3122,8 @@
       if (p.errorCodes && (genLooksLikeCode(p.errorCodes) || !/^[A-Za-z0-9 ,.;:\/#()-]*$/.test(p.errorCodes))) { toast('Error codes is for generator fault codes (like 1300).', 6000); return; }
       var btn = $('#genSave'); btn.disabled = true; btn.textContent = 'Saving\u2026';
       call('apiGenSubmitService', p).then(function (r) {
-        if (r.queued) toast(r.message || 'Saved on this phone. Waiting to upload.', 7000);
+        genRemember(G, gid);
+        if (r.queued) toast('Saved offline — will sync', 7000);
         else {
           var m = 'Service saved (' + (r.logId || '') + ').';
           if (r.genInfoFilled && r.genInfoFilled.length) m += ' Added: ' + r.genInfoFilled.join(', ') + '.';
@@ -3017,8 +3148,8 @@
     }).join('');
   }
   function genSearchPage(G) {
-    app.innerHTML = genHead(G, 'search') + '<div class="card"><label class="field" for="genQ">Search name, address, town, phone or serial</label>' +
-      '<input type="text" id="genQ" autocomplete="off" value="' + esc(S.genQ || '') + '"><div id="genResults"></div>' +
+    app.innerHTML = genHead(G, 'search') + genRecentHtml(G) + '<div class="card"><label class="field" for="genQ">Search customer name or serial</label>' +
+      '<input type="search" id="genQ" autocomplete="off" enterkeyhint="search" value="' + esc(S.genQ || '') + '"><div id="genResults"></div>' +
       '<button type="button" class="linklike hidden" id="genShowInactive"></button></div>' +
       '<button class="btn block" id="genNotDone" data-go="#tool/generators/notdone">Not serviced this year</button>' +
       '<p class="muted small">Search and this list work without signal.</p>' +
@@ -3038,6 +3169,7 @@
     $('#genShowInactive').onclick = function () { S.genShowInactive = !S.genShowInactive; draw(); };
     $('#genQ').oninput = draw;
     draw();
+    if ($('#genQ') && !$('#genQ').value) $('#genQ').focus();
   }
   function genNotDonePage(G) {
     var year = Number(genToday().slice(0, 4)), r = genNotServiced(G, year);
@@ -4696,7 +4828,7 @@
     var w = tc.week && tc.week.isCurrent ? tc.week : null;
     var off = tc.todayDayType && tc.todayDayType !== 'Work';
     var html = '<div id="tcBig"><div><div class="lbl">Today</div><div class="big" id="todayBig">' +
-      (off ? esc(tc.todayDayType) : esc(fmtHNum(tc.todayHours)) + '<small>hrs</small>') + '</div></div>' +
+      (off ? esc(tc.todayDayType) : esc(fmtHNum(runningTodayHours(tc))) + '<small>hrs</small>') + '</div></div>' +
       (w ? '<div class="wk"><div class="lbl">This week</div><div class="wkt" id="weekBigTotal">' + esc(fmtH(w.totalHours)) + '</div></div>' : '') + '</div>';
     if (w && w.days && w.days.length) html += weekChart(w);
     return html;
@@ -5054,6 +5186,13 @@
     if (!days) return 0;
     Object.keys(days).forEach(function (d) { n += Number((days[d] || {})['tool:' + id] || 0); });
     return n;
+  }
+  /** Rarely used tools start in More tools; anything this phone actually opens rises out. */
+  var TOOLS_MORE_DEFAULT = { receipt:1, workorders:1, materials:1, customers:1, sparky:1 };
+  function toolInMore(t) {
+    if (!t || t.id === 'generators' || t.id === 'pending') return false;
+    if (toolUseCount(t.id) >= 2) return false;
+    return !!TOOLS_MORE_DEFAULT[t.id];
   }
   function orderTools() {
     var raw = (S.boot && S.boot.toolsOrder) || [];

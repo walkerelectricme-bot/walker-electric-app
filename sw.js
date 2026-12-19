@@ -1,11 +1,11 @@
 /**
  * sw.js (v1.0 offline): the service worker. It keeps the app's own files on the phone so the app opens with no signal.
  *  - The app files (the "shell") are cached by version. A new version installs in the background and WAITS: the page
- *    shows "New version, tap to refresh" and only swaps when the person taps it and nothing is open (shell.js).
+ *    shows "Update available — tap to reload" and only swaps when the person taps it and nothing is open (shell.js).
  *  - Data never goes through this cache: calls to the Apps Script data service (POST) go straight to the network, and
  *    the time card, outbox and cached jobs live in IndexedDB (store.js), which updates never touch.
  */
-var VERSION = 'wes-shell-v1.9.6-302ecb1013';
+var VERSION = 'wes-shell-v1.9.6-53c38cea08';
 var SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './css/shell.css', './js/timecore.js', './js/store.js',
   './js/remote.js', './js/engine.js', './js/shell.js', './sparky.html', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

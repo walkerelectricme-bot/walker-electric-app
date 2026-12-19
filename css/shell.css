@@ -7,7 +7,8 @@
 #syncline.sync-gray .dot { background:#9e9e9e; }
 #syncline.sync-red .dot { background:#d93025; }
 #syncline.sync-red { background:#fff4f4; }
-#updbar { position:sticky; top:82px; z-index:4; background:#000; color:#fff; text-align:center; font-weight:700; padding:10px 12px; cursor:pointer; }
+#updbar { position:sticky; top:82px; z-index:4; background:#000; color:#fff; text-align:center; font-weight:700; padding:12px; cursor:pointer;
+  min-height:44px; }
 #syncproblems { max-width:720px; margin:12px auto 0; }
 #needsSignal h2 { margin-top:0; }
 /* v1.1b: install tip (browser tab only) */

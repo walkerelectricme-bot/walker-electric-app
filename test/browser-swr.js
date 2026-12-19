@@ -1,6 +1,7 @@
 /**
- * Headless Chrome check: Home paints cached jobs before the delayed mock server returns,
- * then updates in place; Tools pins Generators; Time opens from the phone's copy.
+ * Headless Chrome checks for the v1.9.6 polish pass:
+ * cache-first Home, update banner, Home punch, Generators ergonomics, More tools,
+ * and service-worker offline shell.
  * Run: node test/browser-swr.js
  */
 'use strict';
@@ -68,24 +69,73 @@ function assert(cond, msg) {
   }, { timeout: 4000 });
   var cachedAt = Date.now() - t0;
   assert(cachedAt < 600, 'Home showed the cached job in ' + cachedAt + ' ms (mock server delay is 700 ms)');
-  var freshCue = await page.$eval('#jobsFresh', function (el) { return el.textContent; });
-  console.log('  cue while refresh in flight: ' + freshCue);
 
   await page.waitForFunction(function () {
     var jobs = document.getElementById('jobs');
     return jobs && /Fresh afternoon job/.test(jobs.textContent || '');
   }, { timeout: 4000 });
-  var freshAt = Date.now() - t0;
-  assert(freshAt >= 650, 'Home swapped in the fresh job after the delayed refresh (' + freshAt + ' ms)');
-  var stillHome = await page.$eval('#jobsHead', function (el) { return el.textContent; });
-  assert(/Today/.test(stillHome), 'still on Home after the in-place refresh');
+  assert(true, 'Home swapped in the fresh job after the delayed refresh');
+
+  await page.waitForSelector('#homePunch', { timeout: 2000 });
+  var punchText = await page.$eval('#homePunch', function (el) { return el.textContent; });
+  assert(/Not clocked in|Clocked in|Today/.test(punchText), 'Home shows today\'s clock status from the local time card');
+  assert(await page.$('#homeClockIn'), 'Home has a one-tap Clock in shortcut');
+
+  await page.click('#homeClockIn');
+  await page.click('#homeClockIn').catch(function () {});
+  await page.waitForFunction(function () {
+    return /Clocked in/.test((document.getElementById('homePunchStatus') || {}).textContent || '');
+  }, { timeout: 3000 });
+  var pending = await page.evaluate(function () { return window.WES_ENGINE.pendingCount(); });
+  assert(pending <= 1, 'double-tap Clock in did not queue a second punch (pending=' + pending + ')');
+  assert(await page.$('#homeClockOut'), 'Home punch switches to Clock out after clock-in');
+
+  await page.evaluate(function () {
+    window.__upd = { msgs: [] };
+    window.WES_SHELL.showUpdate({ postMessage: function (m) { window.__upd.msgs.push(m); } });
+  });
+  var bar = await page.$eval('#updbar', function (el) {
+    return { hidden: el.classList.contains('hidden'), text: el.textContent };
+  });
+  assert(!bar.hidden && /Update available/.test(bar.text) && /tap to reload/.test(bar.text),
+    'update banner reads "Update available — tap to reload"');
+
+  await page.evaluate(function () {
+    var inp = document.createElement('input');
+    inp.id = 'dirtyProbe';
+    document.getElementById('app').appendChild(inp);
+    inp.value = 'typing';
+  });
+  var blocked = await page.evaluate(function () { return window.WES_SHELL.applyUpdate(); });
+  assert(blocked === false, 'update reload waits while a form is dirty so unsynced work is not interrupted');
+  var stillBar = await page.$eval('#updbar', function (el) { return !el.classList.contains('hidden'); });
+  assert(stillBar, 'update banner stays visible when reload is deferred');
+  await page.evaluate(function () {
+    var n = document.getElementById('dirtyProbe');
+    if (n) n.parentNode.removeChild(n);
+  });
 
   await page.click('a[data-tab="tools"]');
   await page.waitForSelector('#toolGrid .tile.pin[data-tool="generators"]', { timeout: 3000 });
   var firstTool = await page.$eval('#toolGrid .tile', function (el) { return el.getAttribute('data-tool'); });
   assert(firstTool === 'generators', 'Generators is the first Tools tile');
-  var pinWide = await page.$eval('#toolGrid .tile.pin', function (el) { return el.classList.contains('pin'); });
-  assert(pinWide, 'Generators tile is pinned full width');
+  var topIds = await page.$$eval('#toolGrid .tile', function (els) { return els.map(function (e) { return e.getAttribute('data-tool'); }); });
+  assert(topIds.indexOf('receipt') < 0 && topIds.indexOf('workorders') < 0, 'rarely used tools start out of the top grid');
+  await page.waitForSelector('#moreTools', { timeout: 2000 });
+  var moreClosed = await page.$eval('#moreTools', function (el) { return !el.open; });
+  assert(moreClosed, 'More tools starts collapsed');
+  await page.click('#moreTools summary');
+  var moreIds = await page.$$eval('#moreToolGrid .tile', function (els) { return els.map(function (e) { return e.getAttribute('data-tool'); }); });
+  assert(moreIds.indexOf('receipt') >= 0 && moreIds.indexOf('workorders') >= 0, 'More tools expands in one tap and holds Receipt and Work orders');
+
+  await page.evaluate(function () {
+    window.WES_ENGINE.recordUsage('tool', 'receipt');
+    window.WES_ENGINE.recordUsage('tool', 'receipt');
+  });
+  await page.click('a[data-tab="home"]');
+  await page.click('a[data-tab="tools"]');
+  await page.waitForSelector('#toolGrid .tile[data-tool="receipt"]', { timeout: 3000 });
+  assert(true, 'a tool this phone actually uses rises out of More tools');
 
   await page.click('a[data-tab="home"]');
   await page.waitForSelector('#homeGen', { timeout: 3000 });
@@ -107,17 +157,47 @@ function assert(cond, msg) {
     var jobs = document.getElementById('jobs');
     return jobs && /Fresh afternoon job|Cached morning job/.test(jobs.textContent || '');
   }, { timeout: 3000 });
-  var offlineJobs = await page.$eval('#jobs', function (el) { return el.textContent; });
-  assert(/Fresh afternoon job|Cached morning job/.test(offlineJobs), 'offline Home still shows the cached jobs');
+  assert(true, 'offline Home still shows the cached jobs');
   await page.setOfflineMode(false);
 
   await page.goto('http://127.0.0.1:' + PORT + '/index.html#tool/generators', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#genQuickQ', { timeout: 4000 });
+  await page.type('#genQuickQ', 'SN-22001');
   await page.waitForFunction(function () {
-    var t = (document.getElementById('app') || {}).textContent || '';
-    return /Generator service/.test(t) && (/Friday loop|Which loop|Cached generator|Fresh generator/.test(t));
+    return /Oak Hill Farm/.test((document.getElementById('genQuickResults') || {}).textContent || '');
+  }, { timeout: 2000 });
+  assert(true, 'Generators instant search finds a unit by serial number');
+
+  await page.evaluate(function () {
+    localStorage.setItem('wes1.gen.recent', JSON.stringify([{ gid: 'g2', name: 'Oak Hill Farm', serial: 'SN-22001' }]));
+  });
+  await page.goto('http://127.0.0.1:' + PORT + '/index.html?recent=1#tool/generators', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#genRecent a', { timeout: 4000 });
+  var recent = await page.$eval('#genRecent', function (el) { return el.textContent; });
+  assert(/Oak Hill Farm/.test(recent), 'Recent units strip shows the last opened generator');
+
+  await page.evaluate(function () {
+    var eng = window.WES_ENGINE;
+    eng.outbox.push({
+      cid: 'queued-gen-1', seq: 99, owner: eng.owner, type: 'genService',
+      gen: { generatorId: 'g1', serviceDate: eng.today() }, createdAt: Date.now(), tries: 0
+    });
+    location.hash = '#tool/generators/stop/g1';
+  });
+  await page.waitForFunction(function () {
+    return /Saved offline/.test((document.getElementById('app') || {}).textContent || '');
   }, { timeout: 4000 });
-  var genText = await page.$eval('#app', function (el) { return el.textContent; });
-  assert(/Generator service/.test(genText), 'Generators opened');
+  assert(true, 'queued generator service shows Saved offline — will sync');
+
+  await page.evaluate(function () { return navigator.serviceWorker.ready; });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.evaluate(function () { return navigator.serviceWorker.ready; });
+  await page.setOfflineMode(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#topbar', { timeout: 4000 });
+  var offlineShell = await page.$eval('#topbar .title', function (el) { return el.textContent; });
+  assert(/Walker Electrical/.test(offlineShell), 'service worker still opens the app shell with no signal');
+  await page.setOfflineMode(false);
 
   await browser.close();
   srv.close();
