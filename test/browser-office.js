@@ -90,6 +90,45 @@ async function shot(page, name) {
   assert(monthDays === 42, 'dispatch shows a full month calendar');
   var todayJob = await page.$eval('#officeTodayJobs', function (el) { return el.textContent; });
   assert(/Harbor View Cottage/.test(todayJob), 'today\'s jobs list includes the mock work order');
+  var dispatchText = await page.$eval('#officeDispatch', function (el) { return el.textContent; });
+  assert(/Scheduled/.test(dispatchText) && /Billed/.test(dispatchText), 'office status labels use Scheduled and Billed');
+  assert(!/\bBasil\b/.test(dispatchText) && !/\bBanana\b/.test(dispatchText) && !/\bTomato\b/.test(dispatchText),
+    'office view does not show raw calendar color names');
+  assert(!/\+ New Work Order/.test(dispatchText), 'calendar page does not repeat the sidebar New Work Order button');
+  var overflow = await page.evaluate(function () {
+    var spills = [];
+    Array.prototype.forEach.call(document.querySelectorAll('.office-day'), function (day) {
+      var box = day.getBoundingClientRect();
+      Array.prototype.forEach.call(day.querySelectorAll('.office-ev'), function (ev) {
+        var r = ev.getBoundingClientRect();
+        if (r.left < box.left - 1 || r.right > box.right + 1) spills.push(ev.textContent);
+      });
+    });
+    return spills;
+  });
+  assert(overflow.length === 0, 'calendar events stay inside their day cells');
+  var sideOk = await page.evaluate(function () {
+    var side = document.getElementById('officeSide');
+    var pageH = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+    var sideH = side.getBoundingClientRect().height;
+    return sideH + 2 >= pageH - 56;
+  });
+  assert(sideOk, 'sidebar background runs the full page height');
+  await page.setViewport({ width: 1100, height: 900 });
+  await page.waitForSelector('#officeMonth .office-day', { timeout: 4000 });
+  var overflowNarrow = await page.evaluate(function () {
+    var spills = [];
+    Array.prototype.forEach.call(document.querySelectorAll('.office-day'), function (day) {
+      var box = day.getBoundingClientRect();
+      Array.prototype.forEach.call(day.querySelectorAll('.office-ev'), function (ev) {
+        var r = ev.getBoundingClientRect();
+        if (r.left < box.left - 1 || r.right > box.right + 1) spills.push(ev.textContent);
+      });
+    });
+    return spills;
+  });
+  assert(overflowNarrow.length === 0, 'calendar events stay inside their day cells at a narrower desktop width');
+  await page.setViewport({ width: 1440, height: 900 });
   await shot(page, 'office_dispatch.png');
 
   await page.click('.office-openjob');
@@ -108,6 +147,9 @@ async function shot(page, name) {
   var slipsText = await page.$eval('#officeSlips', function (el) { return el.textContent; });
   assert(/Slips Needed/.test(slipsText), 'slips section shows Slips Needed');
   assert(/Completed slips/.test(slipsText), 'slips section shows completed slips from existing calendar data');
+  assert(/Slip needed/.test(slipsText) && /Slip Complete/.test(slipsText), 'slips section uses the office status labels');
+  assert(!/existing format|Tomato jobs|billed \/ unbilled|SLIP9|2026-12-/.test(slipsText),
+    'slips section uses plain wording and friendly dates');
   await shot(page, 'office_slips.png');
 
   await page.goto('http://127.0.0.1:' + PORT + '/index.html#office/time', { waitUntil: 'domcontentloaded' });
@@ -120,6 +162,9 @@ async function shot(page, name) {
   await page.waitForSelector('#officeToffPending', { timeout: 5000 });
   var reqText = await page.$eval('#officeToffPending', function (el) { return el.textContent; });
   assert(/Jake/.test(reqText) && /Approve/.test(reqText), 'time-off approvals are available');
+  var timePage = await page.$eval('#officeTime', function (el) { return el.textContent; });
+  assert(!/same time-off actions|phone moderator|2026-12-/.test(timePage),
+    'time-off section uses plain wording and friendly dates');
   await shot(page, 'office_time.png');
 
   await page.goto('http://127.0.0.1:' + PORT + '/index.html#tool/odds', { waitUntil: 'domcontentloaded' });

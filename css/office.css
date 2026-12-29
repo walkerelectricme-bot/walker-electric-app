@@ -1,6 +1,8 @@
 /* v1.9.8 moderator office view: wide desktop layout. Phone layout is unchanged below 960px. */
 body.office {
   background: var(--bg, #f2f2f2);
+  position: relative;
+  min-height: 100vh;
 }
 body.office #tabs { display: none !important; }
 body.office main#app {
@@ -20,11 +22,12 @@ body.office .toast { left: 252px; right: 24px; bottom: 24px; }
 body.office .modal { max-width: 720px; }
 
 #officeSide {
-  position: fixed;
+  position: absolute;
   top: 56px;
   left: 0;
   bottom: 0;
   width: 240px;
+  min-height: calc(100vh - 56px);
   background: #111;
   color: #fff;
   z-index: 6;
@@ -118,12 +121,14 @@ body.office #officeTopSwitch {
 .office-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .office-month {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 .office-month .dow { text-align: center; font-size: 12px; font-weight: 800; color: var(--muted, #5a5a5a); padding: 4px 0; }
 .office-day {
+  min-width: 0;
   min-height: 92px;
+  overflow: hidden;
   border: 1px solid var(--line, #d0d0d0);
   border-radius: 10px;
   background: #fff;
@@ -140,7 +145,10 @@ body.office #officeTopSwitch {
 .office-day .dn { font-weight: 800; font-size: 13px; }
 .office-ev {
   display: block;
+  box-sizing: border-box;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin-top: 4px;
   border: 0;
   border-radius: 6px;
@@ -154,7 +162,10 @@ body.office #officeTopSwitch {
   cursor: pointer;
   font-family: inherit;
 }
-.office-ev.c-scheduled, .office-ev.c-basil { background: #0b8043; color: #fff; }
+.office-ev.c-scheduled { background: #fff; color: #0b8043; border: 1.5px solid #0b8043; }
+.office-ev.c-basil { background: #0b8043; color: #fff; }
+body.office .chip.c-scheduled { background: #fff; border-color: #0b8043; color: #0b8043; }
+body.office .chip.c-basil { background: #0b8043; border-color: #0b8043; color: #fff; }
 .office-ev.c-tomato { background: #d50000; color: #fff; }
 .office-ev.c-grape { background: #8e24aa; color: #fff; }
 .office-ev.c-banana { background: #f6bf26; color: #000; }

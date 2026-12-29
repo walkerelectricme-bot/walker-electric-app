@@ -5,7 +5,7 @@
  *  - Data never goes through this cache: calls to the Apps Script data service (POST) go straight to the network, and
  *    the time card, outbox and cached jobs live in IndexedDB (store.js), which updates never touch.
  */
-var VERSION = 'wes-shell-v1.9.8-a8c3e1f04b';
+var VERSION = 'wes-shell-v1.9.8-b7d2c91e4a';
 var SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './css/shell.css', './css/office.css', './js/timecore.js', './js/store.js',
   './js/remote.js', './js/engine.js', './js/shell.js', './js/office.js', './sparky.html', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

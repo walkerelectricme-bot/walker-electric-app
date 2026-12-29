@@ -50,8 +50,29 @@
   function fail(err) { P().fail(err); }
   function go(h) { P().go(h); }
   function app() { return P().appEl(); }
-  function chip(color) { return P().chip(color || { key: 'scheduled', name: 'Scheduled', label: 'Scheduled' }); }
+  var STATUS = {
+    scheduled: 'Scheduled',
+    tomato: 'Slip needed',
+    grape: 'Finish list',
+    banana: 'Slip Complete',
+    basil: 'Billed',
+    graphite: 'Announcement',
+    peacock: 'Time off'
+  };
+  function statusKey(color) {
+    var key = String((color && color.key) || 'scheduled').toLowerCase();
+    return STATUS[key] ? key : 'scheduled';
+  }
+  function statusLabel(color) { return STATUS[statusKey(color)]; }
+  function officeChip(color) {
+    var key = statusKey(color);
+    return '<span class="chip c-' + esc(key) + '" title="' + esc(statusLabel(color)) + '">' + esc(statusLabel(color)) + '</span>';
+  }
   function longDate(ds) { return P().longDate(ds); }
+  function friendlyWhen(v) {
+    var s = String(v == null ? '' : v);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? longDate(s) : s;
+  }
   function greet() {
     var hr = new Date().getHours();
     return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
@@ -251,7 +272,7 @@
   function crewTodayHtml() {
     var people = (state.time && state.time.people) || [];
     var todayDs = today();
-    if (!people.length) return '<p class="muted">Crew hours show here once Everyone\'s time loads.</p>';
+    if (!people.length) return '<p class="muted">No crew hours yet.</p>';
     return people.map(function (p) {
       var day = (p.days || []).filter(function (d) { return d.date === todayDs; })[0] || {};
       var hrs = day.dayType === 'Work' ? (Number(day.hours) || 0).toFixed(2) + ' hrs' : (day.dayType || 'No time yet');
@@ -285,9 +306,9 @@
   }
 
   function jobCard(e, ds, key) {
-    var color = e.color || { key: 'scheduled', name: 'Scheduled', label: 'Scheduled' };
+    var color = e.color || { key: 'scheduled' };
     return '<div class="office-job" data-job="' + esc(e.id) + '" data-date="' + esc(ds) + '">' +
-      '<div class="spread"><h3>' + esc(e.title) + '</h3>' + chip(color) + '</div>' +
+      '<div class="spread"><h3>' + esc(e.title) + '</h3>' + officeChip(color) + '</div>' +
       '<p class="muted small">' + esc(e.timeLabel || '') + (e.location ? ' &#183; ' + esc(e.location) : '') +
         (e.isSlip ? ' &#183; completed slip' : e.slipDone ? ' &#183; slip on file' : '') + '</p>' +
       '<div class="row">' +
@@ -309,7 +330,7 @@
         (ds === state.day ? ' sel' : '') + '" data-date="' + ds + '">' +
         '<div class="dn">' + (+ds.slice(8)) + (jobs.length ? ' <span class="muted small">' + jobs.length + '</span>' : '') + '</div>' +
         jobs.slice(0, 3).map(function (e) {
-          var key = (e.color && e.color.key) || 'scheduled';
+          var key = statusKey(e.color);
           return '<span class="office-ev c-' + esc(key) + (e.isSlip ? ' slip' : '') + '" draggable="' + (!e.isSlip ? 'true' : 'false') +
             '" data-id="' + esc(e.id) + '" data-date="' + esc(ds) + '" title="' + esc(e.title) + '">' + esc(e.title) + '</span>';
         }).join('') +
@@ -327,7 +348,7 @@
       '<span class="chip">' + jobs.length + (jobs.length === 1 ? ' job' : ' jobs') + '</span></div>' +
       '<p><a class="btn primary" id="officeSchedDay" href="#tool/workorders/new">+ Schedule on this day</a></p>' +
       (jobs.length ? jobs.map(function (e, i) { return jobCard(e, ds, 'day-' + i); }).join('') : '<p class="muted">No WES jobs on this day.</p>') +
-      '<p class="office-note">Drag a work-order job to another day to reschedule it. Only jobs this app created as work orders can move. Other calendar events stay put.</p>' +
+      '<p class="office-note">Drag a work order to another day to move it.</p>' +
       '</div>';
   }
 
@@ -336,8 +357,7 @@
     var ym = state.month, p = ym.split('-');
     app().innerHTML = '<div id="officeDispatch">' +
       '<div class="office-greet"><div><h1>' + esc(greet()) + ', ' + esc(shopName()) + '</h1>' +
-      '<p class="sub">' + esc(longDate(today())) + ' &#183; Work orders and calendar</p></div>' +
-      '<a class="btn primary" href="#tool/workorders/new">+ New Work Order</a></div>' +
+      '<p class="sub">' + esc(longDate(today())) + ' &#183; Work orders and calendar</p></div></div>' +
       '<div class="office-grid2">' +
         '<div class="card"><div class="card-head"><h3>Crew time today</h3><a class="btn small" href="#office/time">Time cards</a></div>' +
           crewTodayHtml() + '</div>' +
@@ -350,11 +370,10 @@
         '<h2 id="officeMonthLabel">' + esc(MONTHS[+p[1] - 1] + ' ' + p[0]) + '</h2>' +
         '<button type="button" class="btn small" id="officeNextMon">Next &#8250;</button>' +
         '<button type="button" class="btn small" id="officeThisMon">Today</button></div>' +
-        '<div class="office-legend">' + chip({ key: 'scheduled', name: 'Scheduled', label: 'Scheduled' }) +
-          chip({ key: 'tomato', name: 'Tomato', label: 'Slip needed' }) +
-          chip({ key: 'basil', name: 'Basil', label: 'Basil' }) +
-          chip({ key: 'grape', name: 'Grape', label: 'Return visit' }) +
-          chip({ key: 'peacock', name: 'Peacock', label: 'Time off' }) + '</div>' +
+        '<div class="office-legend" id="officeLegend">' +
+          officeChip({ key: 'scheduled' }) + officeChip({ key: 'tomato' }) + officeChip({ key: 'grape' }) +
+          officeChip({ key: 'banana' }) + officeChip({ key: 'basil' }) + officeChip({ key: 'graphite' }) +
+          officeChip({ key: 'peacock' }) + '</div>' +
         '<div class="office-month" id="officeMonth">' + monthGridHtml() + '</div>' +
       '</div>' +
       dayPanelHtml() +
@@ -414,7 +433,7 @@
   function dropReschedule(eventId, from, to) {
     call('apiJobDetail', eventId, from).then(function (d) {
       if (!d || !d.workOrder || !d.workOrder.id) {
-        toast('Only work orders this app created can be dragged to another day.', 4000);
+        toast('This job can\'t be moved from the calendar.', 4000);
         return;
       }
       if (!window.confirm('Move this work order to ' + longDate(to) + '?')) return;
@@ -458,7 +477,7 @@
   function drawSlips(needed, doneJobs, oddsDone) {
     var events = (needed && needed.ok && needed.events) || [];
     app().innerHTML = '<div id="officeSlips">' +
-      '<h1>Slips</h1><p class="sub">Slips needed and completed slips already on the WES calendar. Slip text stays in the existing format.</p>' +
+      '<h1>Slips</h1><p class="sub">Jobs that still need a slip, and slips already written.</p>' +
       '<div class="card" id="officeSlipsNeeded"><div class="card-head"><h3>Slips Needed</h3><span class="muted small">' +
         (needed && needed.ok ? (events.length + (events.length === 1 ? ' slip' : ' slips')) : '') + '</span></div>' +
         (!needed || !needed.ok ? '<p class="muted">' + esc((needed && needed.message) || 'Slips needed could not be loaded.') + '</p>'
@@ -467,21 +486,21 @@
             var sent = !!(e.slipDone || e.slipSent);
             return '<div class="line job' + (sent ? ' slipsent' : '') + '" role="button" tabindex="0" data-id="' + esc(e.id) + '" data-date="' + esc(e.date || '') + '">' +
               '<div class="l"><span class="t">' + esc(e.title) + '</span><span class="s">' + esc(e.date ? longDate(e.date) : '') +
-              (sent ? ' &#183; Slip sent' : '') + '</span></div><span class="r">' + chip(e.calendarColor || e.color) + '</span></div>';
+              (sent ? ' &#183; Slip sent' : '') + '</span></div><span class="r">' + officeChip(e.calendarColor || e.color || { key: 'tomato' }) + '</span></div>';
           }).join('')) +
-        '<p class="muted small">Tomato jobs from the Slips Needed window. Open one to view it and make a slip with the existing form.</p></div>' +
+        '<p class="muted small">Open a job to view it and write a slip.</p></div>' +
       '<div class="card" id="officeSlipsDone"><div class="card-head"><h3>Completed slips</h3></div>' +
         (doneJobs.length ? doneJobs.map(function (x) {
           var e = x.event;
           return '<div class="line job" role="button" tabindex="0" data-id="' + esc(e.id) + '" data-date="' + esc(x.date) + '">' +
             '<div class="l"><span class="t">' + esc(e.title) + '</span><span class="s">' + esc(longDate(x.date)) +
-            (e.isSlip ? ' &#183; completed slip' : ' &#183; slip on file') + '</span></div><span class="r">' + chip(e.color) + '</span></div>';
-        }).join('') : '<p class="muted">No completed slips in the last 14 days of calendar jobs.</p>') +
+            (e.isSlip ? ' &#183; completed slip' : ' &#183; slip on file') + '</span></div><span class="r">' + officeChip(e.color) + '</span></div>';
+        }).join('') : '<p class="muted">No completed slips in the last two weeks.</p>') +
         (oddsDone.length ? '<h3>Odds and Ends slips</h3>' + oddsDone.map(function (o) {
           return '<a class="line" href="#tool/odds/' + esc(o.id) + '"><div class="l"><span class="t">' + esc(o.title) + '</span>' +
-            '<span class="s">Slip ' + esc(o.slipId) + (o.doneLabel ? ' &#183; ' + esc(o.doneLabel) : '') + '</span></div></a>';
+            '<span class="s">' + (o.doneLabel ? esc(friendlyWhen(o.doneLabel)) : 'Done') + '</span></div></a>';
         }).join('') : '') +
-        '<p class="muted small">This app has no billed / unbilled slip flag, so completed slips are listed from the calendar and Odds and Ends.</p></div>' +
+        '</div>' +
       '</div>';
     Array.prototype.forEach.call(document.querySelectorAll('#officeSlips .line.job'), function (row) {
       row.onclick = function () { P().openJobRef(row.getAttribute('data-id'), row.getAttribute('data-date')); };
@@ -513,8 +532,7 @@
       document.getElementById('officeTimeBody').innerHTML =
         '<div class="card"><div class="card-head"><a class="btn small" href="#mod-time/' + esc(w.prev) + '">&#8249;</a><h3>' + esc(w.label) + '</h3>' +
         '<a class="btn small" href="#mod-time/' + esc(w.next) + '">&#8250;</a></div><div class="scroll"><table class="grid">' + head + rows + '</table></div>' +
-        '<p class="muted small">Hours per day. S / V / H = Sick, Vacation, Holiday. Tap a person to open or fix their time with the existing screens.</p></div>' +
-        '<p><a class="btn" href="#mod-time">Open the full Everyone\'s time screen</a></p>';
+        '<p class="muted small">Hours per day. S / V / H = Sick, Vacation, Holiday. Tap a name or day to open it.</p></div>';
     }).catch(fail);
   }
 
@@ -529,7 +547,7 @@
       if (!pending.length) html += '<p class="muted">No requests waiting.</p>';
       else html += pending.map(function (r) {
         return '<div class="card" data-toff-req="' + esc(r.id) + '"><div class="line"><div class="l"><span class="t">' +
-          esc(r.first || r.name) + ' – ' + esc(r.type) + '</span><span class="s">' + esc(r.datesLabel) +
+          esc(r.first || r.name) + ' – ' + esc(r.type) + '</span><span class="s">' + esc(friendlyWhen(r.datesLabel)) +
           (r.note ? ' · ' + esc(r.note) : '') + '</span></div></div>' +
           '<label class="field">Note (optional)</label><input type="text" id="officeToffNote-' + esc(r.id) + '" maxlength="300">' +
           '<div class="row" style="margin-top:8px"><button class="btn primary" data-toff-act="approve" data-toff-id="' + esc(r.id) + '">Approve</button>' +
@@ -538,9 +556,9 @@
       html += '</div><div class="card"><h3>Recent decisions</h3>' +
         (recent.length ? recent.map(function (r) {
           return '<div class="line"><div class="l"><span class="t">' + esc(r.first || r.name) + ' – ' + esc(r.type) + '</span>' +
-            '<span class="s">' + esc(r.datesLabel) + '</span></div><span class="r"><span class="chip">' + esc(r.status) + '</span></span></div>';
+            '<span class="s">' + esc(friendlyWhen(r.datesLabel)) + '</span></div><span class="r"><span class="chip">' + esc(r.status) + '</span></span></div>';
         }).join('') : '<p class="muted">None yet.</p>') +
-        '<p class="muted small">Approving and denying uses the same time-off actions as the phone moderator screen.</p></div>';
+        '</div>';
       document.getElementById('officeTimeBody').innerHTML = html;
       Array.prototype.forEach.call(document.querySelectorAll('[data-toff-act]'), function (b) {
         b.onclick = function () {
@@ -567,7 +585,7 @@
       var users = res[0].users || [];
       var mods = res[1];
       app().innerHTML = '<div id="officeCrew"><h1>Crew &amp; settings</h1>' +
-        '<p class="sub">Users, invites, moderators, reminders, points and rewards. Same permission rules as the phone app.</p>' +
+        '<p class="sub">Users, invites, moderators, reminders, points and rewards.</p>' +
         '<div class="office-subnav">' +
           '<a href="#mod-users">Users and invites</a>' +
           '<a href="#mod-mods">Moderators</a>' +
@@ -586,8 +604,7 @@
             return '<div class="line"><div class="l"><span class="t">' + esc(m.name) + '</span><span class="s">' + esc(m.email) + '</span></div>' +
               '<span class="r">' + (m.owner ? '<span class="chip solid">Owner</span>' : '<span class="chip">Moderator</span>') + '</span></div>';
           }).join('') +
-          '<p class="muted small">' + (mods.canEdit ? 'Only you can change who is a moderator.' : 'Only Doug can change who is a moderator.') +
-          ' Open Moderators to add or remove someone.</p>' +
+          '<p class="muted small">' + (mods.canEdit ? 'Only you can change who is a moderator.' : 'Only Doug can change who is a moderator.') + '</p>' +
           '<a class="btn" href="#mod-mods">Open Moderators</a></div>' +
         '</div>';
     }).catch(fail);

@@ -43,19 +43,19 @@
       });
       events.push({
         id: 'job-today-2', title: 'White Mountain Hardware', timeLabel: 'All day', location: 'Fryeburg',
-        color: { key: 'basil', name: 'Basil', label: 'Basil' }, isSlip: false, date: ds
+        color: { key: 'basil', name: 'Basil', label: 'Billed' }, isSlip: false, date: ds
       });
     }
     if (ds === TOMORROW) {
       events.push({
-        id: 'job-tom-1', title: 'White Mountain Hardware — loading bay', timeLabel: '7:30 AM', location: 'Fryeburg',
+        id: 'job-tom-1', title: 'White Mountain Hardware — loading bay lighting and circuit check', timeLabel: '7:30 AM', location: 'Fryeburg',
         color: { key: 'scheduled', name: 'Scheduled', label: 'Scheduled' }, isSlip: false, date: ds
       });
     }
     if (ds === addDays(TODAY, -1)) {
       events.push({
         id: 'slip-1', title: 'SLIP: B. & K. Morrison', timeLabel: 'All day', location: 'Fryeburg',
-        color: { key: 'banana', name: 'Banana', label: 'Slip written' }, isSlip: true, slipDone: true, date: ds
+        color: { key: 'banana', name: 'Banana', label: 'Slip Complete' }, isSlip: true, slipDone: true, date: ds
       });
     }
     return { ok: true, date: ds, dateLabel: ds, events: events };
