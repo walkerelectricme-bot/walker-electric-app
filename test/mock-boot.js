@@ -27,7 +27,7 @@
       today: TODAY, nowHm: '08:00',
       generatorMode: 'inapp', vehiclesMode: 'on', customersMode: 'off', materialsPicker: 'off',
       genEditMode: 'off', isOwner: true, timeOffMode: 'on', timeOffPending: 0,
-      slipsNeededMode: 'on', receiptsMode: 'on', toolsOrder: ['receipt', 'customers', 'generators'],
+      slipsNeededMode: 'on', receiptsMode: 'on', toolsOrder: ['odds', 'receipt', 'customers', 'generators'],
       usageMode: 'on', gameScoresMode: 'off',
       app: { name: 'Walker Electric', version: 'server', generatorAppUrl: '#' },
       dayTypes: ['Work', 'Sick', 'Vacation', 'Holiday']
@@ -108,6 +108,8 @@
       if (fn === 'apiPoints') return later({ enabled: false });
       if (fn === 'apiTimeOffMine') return later({ mode: 'on', year: Number(TODAY.slice(0, 4)), used: { sick: 0, vacation: 0 }, requests: [] });
       if (fn === 'apiBootstrap') return later(boot());
+      if (fn === 'apiOddsList') return later({ open: [{ id: 'odd1', title: 'Shop lights', status: 'Open', description: 'Replace shop lights', addedLabel: TODAY, priority: 'Any time' }], verify: [], done: [], techs: [] });
+      if (fn === 'apiWorkOrders') return later({ upcoming: [], recent: [], techs: [] });
       return later({ ok: true });
     }
   };

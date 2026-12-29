@@ -146,7 +146,7 @@
   .tile .ts { font-size:13px; color:var(--muted); line-height:1.25; }
   .tile:active .ts { color:var(--paper); }
   .tile.soon { border-style:dashed; }
-  /* v1.9.6 / v1.9.7: Generator service and Picture gallery pinned as large featured Tools buttons */
+  /* v1.9.6 / v1.9.7 / v1.9.8: Generator service, Picture gallery, and Work order generator pinned as large featured Tools buttons */
   .tile.pin { grid-column:1 / -1; min-height:88px; flex-direction:row; align-items:center; gap:12px; }
   .tile.pin svg { width:40px; height:40px; flex:none; }
   .freshcue { cursor:pointer; }
@@ -311,6 +311,7 @@
 </style>
 
   <link rel="stylesheet" href="css/shell.css">
+  <link rel="stylesheet" href="css/office.css">
   <script>
   /* Walker Electrical Services logo, embedded so the app needs no image hosting.
      Made from walkerelectric.me art: branding/derived/logo-emblem-wes-inc-white-trimmed.png (145x72, white on transparent,
@@ -441,6 +442,7 @@
   <script src="js/remote.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/shell.js"></script>
+  <script src="js/office.js"></script>
   <script>var URL_KEY = (window.WES_SHELL && WES_SHELL.urlKey) || '';</script>
   <script>
 (function () {
@@ -624,6 +626,7 @@
       document.getElementById('appVer').textContent = b.app.version;
       document.getElementById('tabs').classList.remove('hidden');
       window.addEventListener('hashchange', route);
+      if (window.WES_OFFICE && typeof WES_OFFICE.onBoot === 'function') WES_OFFICE.onBoot();
       route();
     }).catch(function (err) {
       var m = String(err && err.message || err);
@@ -660,7 +663,9 @@
     closePhoto();
     setTab(tab);
     if (page.indexOf('mod-') === 0 && !isMod()) { go('#home'); return; }
+    if (page === 'office' && !isMod()) { go('#home'); return; }
     usageScreen(page, p); // v1.9.1 use-hook
+    if (window.WES_OFFICE && typeof WES_OFFICE.handleRoute === 'function' && WES_OFFICE.handleRoute(page, p)) return;
     if (page === 'mod-mods') return renderModMods(); // v1.7 mods-hook
     if (page === 'mod-requests') return renderModRequests(); // v1.8 to-hook
     switch (page) {
@@ -748,7 +753,7 @@
       '<div class="card"><div class="card-head"><h3 id="jobsHead">Today\'s jobs</h3>' +
         '<span class="muted small freshcue" id="jobsFresh" role="button" tabindex="0" title="Tap to refresh">WES calendar</span></div>' +
         '<div id="jobs"><div class="loading">Loading jobs&#x2026;</div></div>' +
-        '<p class="muted small">Tap a job for its notes, finish list and the completed slip. New jobs: Tools &gt; Work order generator. Any-time work: Tools &gt; Odds and Ends.</p></div>' +
+        '<p class="muted small">Tap a job for its notes, finish list and the completed slip. New jobs: Tools &gt; Work order generator. Any-time work: Tools &gt; More tools &gt; Odds and Ends.</p></div>' +
       '<div class="card"><div class="card-head"><button class="btn small" id="wkPrev" aria-label="Previous week">&#8249;</button>' +
         '<h3 id="wkLabel">This week</h3><button class="btn small" id="wkNext" aria-label="Next week">&#8250;</button></div>' +
         '<div id="weekStrip"><div class="loading">Loading&#x2026;</div></div>' +
@@ -1255,10 +1260,10 @@
     recSyncTool(); // v1.9 rec-hook
     sparkySyncTool(); // v1.9.4 sparky-hook
     orderTools(); // v1.9 rec-hook
-    var featured = ['generators', 'gallery'].map(function (id) {
+    var featured = ['generators', 'gallery', 'workorders'].map(function (id) {
       return TOOLS.filter(function (t) { return t.id === id; })[0];
     }).filter(Boolean);
-    var rest = TOOLS.filter(function (t) { return t.id !== 'generators' && t.id !== 'gallery'; });
+    var rest = TOOLS.filter(function (t) { return t.id !== 'generators' && t.id !== 'gallery' && t.id !== 'workorders'; });
     var top = rest.filter(function (t) { return !toolInMore(t); });
     var more = rest.filter(toolInMore);
     var moreOpen = lsGet('moreTools') === '1';
@@ -2194,6 +2199,9 @@
       '<button class="btn block" id="forget">Sign out on this phone</button></div>' +
       (S.points ? '<a class="drill" id="drillPoints" href="#points"><span>My points</span><span class="val">' +
         (S.points.enabled ? esc(S.points.balance) + ' pts' : 'off') + '</span></a>' : '') +
+      (u.isModerator && window.WES_OFFICE && WES_OFFICE.canOfferSwitch && WES_OFFICE.canOfferSwitch() ?
+        '<div class="card" id="officeSwitchCard"><h3>Office view</h3><p class="muted small">Wide screens can use the office layout. The phone layout stays available any time.</p>' +
+        '<button type="button" class="btn primary block" id="officeSwitchBtn">Open office view</button></div>' : '') +
       (u.isModerator ? '<div class="card"><h3>Moderator</h3>' +
         '<a class="drill" href="#mod-users"><span>Users and invites</span><span class="val"></span></a>' +
         '<a class="drill" href="#mod-time"><span>Everyone\'s time</span><span class="val"></span></a>' +
@@ -2209,6 +2217,8 @@
       if (!window.confirm('Sign out on this phone? You will need the link from your invite email to get back in.')) return;
       lsDel('key'); S.key = ''; S.boot = null; denied('NOT_INVITED: Signed out on this phone.');
     };
+    var officeBtn = $('#officeSwitchBtn');
+    if (officeBtn) officeBtn.onclick = function () { WES_OFFICE.setLayout('office'); };
   }
 
   /* ================= Moderator: users ================= */
@@ -4673,7 +4683,8 @@
     var page = hashParts()[0] || 'home';
     var typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (modalEl || typing) return true; // never redraw over a popup or something being typed; the next screen has it
-    if (page === 'home' || page === 'tools' || page === 'more' || page === 'time' || page === 'timeoff' || (page.indexOf('mod-') === 0 && !isMod()) || page === 'mod-requests') route();
+    if (page === 'home' || page === 'tools' || page === 'more' || page === 'time' || page === 'timeoff' || page === 'office' || (page.indexOf('mod-') === 0 && !isMod()) || page === 'mod-requests') route();
+    if (window.WES_OFFICE && typeof WES_OFFICE.onBoot === 'function') WES_OFFICE.onBoot();
     return true;
   }
   if (window.WES_ENGINE && typeof window.WES_ENGINE.onBoot === 'function') {
@@ -4688,6 +4699,9 @@
     if (ev.refreshing === false && window.WES_ENGINE && window.WES_ENGINE.refreshingN && window.WES_ENGINE.refreshingN() === 0) setJobsFresh(false);
     if (ev.refreshing && !ev.data && !ev.error) return;
     if (modalEl || typing) return;
+    if (window.WES_OFFICE && WES_OFFICE.officeOn && WES_OFFICE.officeOn()) {
+      if (page === 'home' || page === 'office') return;
+    }
     if (ev.fn === 'apiJobs' && page === 'home') {
       var ds = (ev.args && ev.args[0]) || S.homeDay;
       if (ev.snapshot) loadJobs(S.homeDay);
@@ -5182,11 +5196,12 @@
     return n;
   }
   /** Rarely used tools start in More tools; anything this phone actually opens rises out. */
-  var TOOLS_MORE_DEFAULT = { receipt:1, workorders:1, materials:1, customers:1, sparky:1, pending:1, finish:1, vehicles:1 };
-  /** v1.9.7: these stay in More tools even if this phone already opened them twice (they were main-grid tools). */
-  var TOOLS_MORE_KEEP = { pending:1, finish:1, vehicles:1 };
+  var TOOLS_MORE_DEFAULT = { receipt:1, odds:1, materials:1, customers:1, sparky:1, pending:1, finish:1, vehicles:1 };
+  /** v1.9.7 / v1.9.8: these stay in More tools even if this phone already opened them twice. */
+  var TOOLS_MORE_KEEP = { pending:1, finish:1, vehicles:1, odds:1 };
+  var TOOLS_FEATURED = { generators:1, gallery:1, workorders:1 };
   function toolInMore(t) {
-    if (!t || t.id === 'generators' || t.id === 'gallery') return false;
+    if (!t || TOOLS_FEATURED[t.id]) return false;
     if (TOOLS_MORE_KEEP[t.id]) return true;
     if (toolUseCount(t.id) >= 2) return false;
     return !!TOOLS_MORE_DEFAULT[t.id];
@@ -5198,9 +5213,14 @@
     var rank = {};
     ids.forEach(function (id, i) { rank[String(id).toLowerCase()] = i; });
     TOOLS_ORDER_DEFAULT.forEach(function (id, i) { if (rank[id] === undefined) rank[id] = 100 + i; });
+    var pin = { generators: 0, gallery: 1, workorders: 2 };
     TOOLS.sort(function (a, b) {
-      if (a.id === 'generators' && b.id !== 'generators') return -1;
-      if (b.id === 'generators' && a.id !== 'generators') return 1;
+      var pa = pin[a.id], pb = pin[b.id];
+      if (pa !== undefined || pb !== undefined) {
+        if (pa === undefined) return 1;
+        if (pb === undefined) return -1;
+        return pa - pb;
+      }
       var ua = toolUseCount(a.id), ub = toolUseCount(b.id);
       if (ua !== ub) return ub - ua;
       var ia = rank[a.id], ib = rank[b.id];
@@ -5461,7 +5481,7 @@
    * The one-line router hook ends in "// v1.9.1 use-hook". This section sits after the v1.9 receipts
    * screens and before start(), so it is cut with the points screens in the slip regression test.
    */
-  var USAGE_SCREENS = { home:1, time:1, tools:1, more:1, points:1, timeoff:1,
+  var USAGE_SCREENS = { home:1, time:1, tools:1, more:1, points:1, timeoff:1, office:1,
     'mod-users':1, 'mod-time':1, 'mod-timeoff':1, 'mod-points':1, 'mod-rewards':1,
     'mod-settings':1, 'mod-mods':1, 'mod-requests':1 };
   var USAGE_TOOLS = { workorders:1, generators:1, pending:1, odds:1, finish:1, gallery:1,
@@ -5484,6 +5504,25 @@
     var name = map[page] || page;
     if (USAGE_SCREENS[name]) eng.recordUsage('screen', name);
   }
+
+  window.WES_PAGE = {
+    state: function () { return S; },
+    call: call,
+    go: go,
+    route: route,
+    isMod: isMod,
+    esc: esc,
+    toast: toast,
+    fail: fail,
+    errMsg: errMsg,
+    openJob: openJob,
+    openJobRef: openJobRef,
+    chip: chip,
+    longDate: longDate,
+    hashParts: hashParts,
+    fmtH: fmtH,
+    appEl: function () { return app; }
+  };
 
   start();
 })();

@@ -1,0 +1,197 @@
+/* v1.9.8 moderator office view: wide desktop layout. Phone layout is unchanged below 960px. */
+body.office {
+  background: var(--bg, #f2f2f2);
+}
+body.office #tabs { display: none !important; }
+body.office main#app {
+  max-width: none;
+  margin: 0 0 0 240px;
+  padding: 20px 24px 40px;
+  min-height: calc(100vh - 90px);
+}
+body.office #syncline,
+body.office #updbar,
+body.office #installtip,
+body.office #syncproblems {
+  margin-left: 240px;
+}
+body.office #syncproblems { max-width: none; }
+body.office .toast { left: 252px; right: 24px; bottom: 24px; }
+body.office .modal { max-width: 720px; }
+
+#officeSide {
+  position: fixed;
+  top: 56px;
+  left: 0;
+  bottom: 0;
+  width: 240px;
+  background: #111;
+  color: #fff;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px 20px;
+  overflow: auto;
+}
+#officeSide .office-brand {
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+  opacity: .8;
+  margin: 0 8px 12px;
+}
+#officeNewWo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 0 0 12px;
+  border-radius: 10px;
+  background: #fff;
+  color: #000;
+  font-weight: 800;
+  text-decoration: none;
+}
+#officeSide nav { display: flex; flex-direction: column; gap: 4px; }
+#officeSide a.office-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border-radius: 10px;
+  color: #fff;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 15px;
+}
+#officeSide a.office-nav.active { background: #fff; color: #000; }
+#officeSide .office-badge {
+  min-width: 22px;
+  text-align: center;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 12px;
+  background: #333;
+  color: #fff;
+}
+#officeSide a.office-nav.active .office-badge { background: #000; color: #fff; }
+#officeSide .office-foot { margin-top: auto; padding-top: 16px; }
+#officePhoneBtn, #officeLayoutBtn {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1.5px solid #fff;
+  background: transparent;
+  color: #fff;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+#officeTopSwitch {
+  display: none;
+}
+body.office #officeTopSwitch {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1.5px solid #fff;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.office-greet { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.office-greet h1 { margin: 0 0 4px; font-size: 28px; }
+.office-grid2 { display: grid; grid-template-columns: 1.2fr .8fr; gap: 16px; margin-bottom: 16px; }
+.office-glance { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+.office-glance .g { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--soft, #ececec); }
+.office-glance .g b { font-size: 18px; }
+.office-calhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.office-calhead h2 { margin: 0; }
+.office-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.office-month {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.office-month .dow { text-align: center; font-size: 12px; font-weight: 800; color: var(--muted, #5a5a5a); padding: 4px 0; }
+.office-day {
+  min-height: 92px;
+  border: 1px solid var(--line, #d0d0d0);
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+}
+.office-day.out { opacity: .45; }
+.office-day.today { border: 2px solid #000; }
+.office-day.sel { outline: 3px solid #000; }
+.office-day.drop { background: #f2f2f2; }
+.office-day .dn { font-weight: 800; font-size: 13px; }
+.office-ev {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  font-family: inherit;
+}
+.office-ev.c-scheduled, .office-ev.c-basil { background: #0b8043; color: #fff; }
+.office-ev.c-tomato { background: #d50000; color: #fff; }
+.office-ev.c-grape { background: #8e24aa; color: #fff; }
+.office-ev.c-banana { background: #f6bf26; color: #000; }
+.office-ev.c-graphite { background: #616161; color: #fff; }
+.office-ev.c-peacock { background: #039be5; color: #fff; }
+.office-ev.slip { font-style: italic; }
+.office-daypanel { margin-top: 16px; }
+.office-job {
+  border: 1px solid var(--line, #d0d0d0);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 0 0 10px;
+  background: #fff;
+}
+.office-job h3 { margin: 0 0 4px; }
+.office-subnav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.office-subnav a, .office-subnav button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #000;
+  background: #fff;
+  color: #000;
+  font-weight: 700;
+  text-decoration: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.office-subnav a.on, .office-subnav button.on { background: #000; color: #fff; }
+.office-crewrow { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--soft, #ececec); }
+.office-note { font-size: 14px; color: var(--muted, #5a5a5a); }
+
+@media (max-width: 959px) {
+  #officeSide, #officeTopSwitch { display: none !important; }
+  body.office main#app { margin: 0 auto; max-width: 720px; padding: 12px 12px 100px; }
+  body.office #syncline, body.office #updbar, body.office #installtip, body.office #syncproblems { margin-left: 0; }
+}
+@media (max-width: 1100px) {
+  .office-grid2 { grid-template-columns: 1fr; }
+}
