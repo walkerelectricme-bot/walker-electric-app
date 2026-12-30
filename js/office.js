@@ -358,13 +358,7 @@
     app().innerHTML = '<div id="officeDispatch">' +
       '<div class="office-greet"><div><h1>' + esc(greet()) + ', ' + esc(shopName()) + '</h1>' +
       '<p class="sub">' + esc(longDate(today())) + ' &#183; Work orders and calendar</p></div></div>' +
-      '<div class="office-grid2">' +
-        '<div class="card"><div class="card-head"><h3>Crew time today</h3><a class="btn small" href="#office/time">Time cards</a></div>' +
-          crewTodayHtml() + '</div>' +
-        '<div class="card"><div class="card-head"><h3>Shop at a glance</h3></div>' + glanceHtml() + '</div>' +
-      '</div>' +
-      '<div class="card"><div class="card-head"><h3>Today\'s jobs</h3><a href="#tool/workorders">Work order list</a></div>' +
-        '<div id="officeTodayJobs">' + todayJobsHtml() + '</div></div>' +
+      '<div class="card"><div class="card-head"><h3>Shop at a glance</h3><a href="#tool/workorders">Work order list</a></div>' + glanceHtml() + '</div>' +
       '<div class="card" id="officeCalCard">' +
         '<div class="office-calhead"><button type="button" class="btn small" id="officePrevMon">&#8249; Prev</button>' +
         '<h2 id="officeMonthLabel">' + esc(MONTHS[+p[1] - 1] + ' ' + p[0]) + '</h2>' +
@@ -462,7 +456,7 @@
         chain = chain.then(function (acc) {
           return call('apiJobs', ds).then(function (j) {
             jobEvents(j).forEach(function (e) {
-              if (e.isSlip || e.slipDone) acc.push({ event: e, date: ds });
+              if (e.isSlip || e.slipDone || (e.color && (e.color.key === 'banana' || e.color.label === 'Slip Complete'))) acc.push({ event: e, date: ds });
             });
             return acc;
           }).catch(function () { return acc; });

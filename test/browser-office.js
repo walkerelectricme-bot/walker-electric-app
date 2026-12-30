@@ -76,7 +76,7 @@ async function shot(page, name) {
   await page.waitForSelector('#officeMonth .office-day', { timeout: 10000 });
   await page.waitForFunction(function () {
     return document.querySelectorAll('#officeMonth .office-day').length === 42 &&
-      /Harbor View Cottage/.test((document.getElementById('officeTodayJobs') || {}).textContent || '');
+      /Harbor View Cottage/.test((document.getElementById('officeDayPanel') || {}).textContent || '');
   }, { timeout: 10000 });
   var officeOn = await page.evaluate(function () { return document.body.classList.contains('office'); });
   assert(officeOn, 'moderator on a wide screen gets the office view');
@@ -84,12 +84,14 @@ async function shot(page, name) {
   var tabsHidden = await page.$eval('#tabs', function (el) { return el.classList.contains('hidden') || getComputedStyle(el).display === 'none'; });
   assert(tabsHidden, 'phone tab bar is hidden in the office view');
   assert(await page.$('#officeGlance'), 'dispatch shows the at-a-glance summary');
-  assert(await page.$('#officeTodayJobs'), 'dispatch shows today\'s jobs');
+  assert(!(await page.$('#officeTodayJobs')), 'dispatch no longer shows a separate today\'s jobs list');
+  assert(!/Crew time today/.test(await page.$eval('#officeDispatch', function (el) { return el.textContent; })),
+    'dispatch no longer shows the crew time card');
   assert(await page.$('#officeDayPanel'), 'dispatch shows the selected-day panel');
   var monthDays = await page.evaluate(function () { return document.querySelectorAll('#officeMonth .office-day').length; });
   assert(monthDays === 42, 'dispatch shows a full month calendar');
-  var todayJob = await page.$eval('#officeTodayJobs', function (el) { return el.textContent; });
-  assert(/Harbor View Cottage/.test(todayJob), 'today\'s jobs list includes the mock work order');
+  var todayJob = await page.$eval('#officeDayPanel', function (el) { return el.textContent; });
+  assert(/Harbor View Cottage/.test(todayJob), 'the selected-day panel includes today\'s mock work order');
   var dispatchText = await page.$eval('#officeDispatch', function (el) { return el.textContent; });
   assert(/Scheduled/.test(dispatchText) && /Billed/.test(dispatchText), 'office status labels use Scheduled and Billed');
   assert(!/\bBasil\b/.test(dispatchText) && !/\bBanana\b/.test(dispatchText) && !/\bTomato\b/.test(dispatchText),
@@ -140,6 +142,16 @@ async function shot(page, name) {
   await page.click('#officeNewWo');
   await page.waitForSelector('#woForm', { timeout: 5000 });
   assert(await page.$('#woCustomer'), 'creating a work order uses the existing work order form');
+  assert(/Job Name/.test(await page.$eval('#woForm', function (el) { return el.textContent; })), 'the work order form starts with Job Name');
+  await page.type('#woCustomer', 'Harbor');
+  await page.waitForSelector('#woJobSuggest .suggest-item', { timeout: 4000 });
+  await shot(page, 'work_order_suggest.png');
+  await page.click('#woJobSuggest .suggest-item');
+  var filled = await page.evaluate(function () {
+    return { name: document.getElementById('woCustomer').value, address: document.getElementById('woAddress').value,
+             contact: document.getElementById('woContactName').value, phone: document.getElementById('woContactPhone').value };
+  });
+  assert(/Harbor View Cottage/.test(filled.name) && /Pine/.test(filled.address) && filled.phone, 'picking a suggestion fills address, contact and phone');
   await shot(page, 'office_work_order_form.png');
 
   await page.goto('http://127.0.0.1:' + PORT + '/index.html#office/slips', { waitUntil: 'domcontentloaded' });
@@ -271,6 +283,11 @@ async function shot(page, name) {
   await page.click('#toolGrid .tile[data-tool="workorders"]');
   await page.waitForSelector('#woUpcoming, #newWo', { timeout: 5000 });
   assert(true, 'the upcoming / recent work order list stays reachable');
+  await page.click('#newWo');
+  await page.waitForSelector('#woCustomer', { timeout: 5000 });
+  await page.type('#woCustomer', 'Oak');
+  await page.waitForSelector('#woJobSuggest .suggest-item', { timeout: 4000 });
+  assert(true, 'Pixel 7 work order form shows job-name suggestions');
 
   await page.evaluate(function () {
     window.WES_ENGINE.recordUsage('tool', 'odds');

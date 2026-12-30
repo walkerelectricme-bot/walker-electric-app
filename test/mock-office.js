@@ -140,6 +140,12 @@
       if (fn === 'apiOdd') {
         return later({ odd: { id: args[0], title: 'Shop lights any time', status: 'Open', description: 'Replace shop fluorescents', canEdit: true, priority: 'Any time', addedLabel: TODAY }, techs: techs });
       }
+      if (fn === 'apiWorkOrderSuggest') {
+        return later({ jobs: [
+          { name: 'Harbor View Cottage', address: '10 Pine Rd, Fryeburg ME', contactName: 'Harbor View Cottage', phone: '207-555-0100', source: 'workorder' },
+          { name: 'White Mountain Hardware', address: '22 Main St, Fryeburg ME', contactName: 'Pat Lee', phone: '207-555-0142', source: 'customer' }
+        ] });
+      }
       if (fn === 'apiWorkOrders') {
         var all = Object.keys(window.WES_OFFICE_DATA.workOrders).map(function (k) { return window.WES_OFFICE_DATA.workOrders[k]; });
         return later({ upcoming: all.filter(function (w) { return w.date >= TODAY; }), recent: all.filter(function (w) { return w.date < TODAY; }), techs: techs });
