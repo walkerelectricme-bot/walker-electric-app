@@ -62,7 +62,7 @@
   var SLIP_TIMEOUT_MS = 30000;
   var SLIP_QUEUED_MSG = 'Saved on this phone. Waiting to sync: it goes to the office by itself when you have signal.';
   // v1.4 generator service tool
-  var KV_KEYS = ['boot', 'time', 'jobs', 'odds', 'finish', 'points', 'mats', 'reads', 'gen', 'genSent', 'timeoff', 'slipsNeeded', 'receipts', 'usage', 'game'];
+  var KV_KEYS = ['boot', 'time', 'jobs', 'odds', 'finish', 'points', 'mats', 'reads', 'gen', 'genSent', 'timeoff', 'slipsNeeded', 'receipts', 'usage', 'game', 'woSuggest'];
   var GEN_FRESH_MS = 5 * 60 * 1000;       // the generator copy younger than this opens without asking the server
   var GEN_SWR_AFTER_MS = 20 * 1000;      // v1.9.6: generator copy is shown at once; older than this, refresh in the background
   var GEN_QUEUED_MSG = 'Saved on this phone. Waiting to upload: it goes to the Generator Service Database by itself when you have signal.';
@@ -1835,6 +1835,10 @@
         case 'apiReceiptList': return self.receiptsList();
         case 'apiReceiptJobs': return self.receiptsJobs();
         case 'apiReceiptImage': return self.passthrough(fn, args);
+        // v1.9.9 work order suggestions: cached so the form can autosuggest with no signal
+        case 'apiWorkOrderSuggest': return self.read(fn, args, self.kv.woSuggest || null,
+          function (d) { return self.setKv('woSuggest', { at: self.nowMs(), data: d }); },
+          'OFFLINE: No signal. Job-name suggestions show here once this phone has opened a work order with signal.');
         default: return self.passthrough(fn, args);
       }
     });

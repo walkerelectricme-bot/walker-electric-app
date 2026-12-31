@@ -148,6 +148,12 @@
   .tile.soon { border-style:dashed; }
   /* v1.9.6 / v1.9.7 / v1.9.8: Generator service, Picture gallery, and Work order generator pinned as large featured Tools buttons */
   .tile.pin { grid-column:1 / -1; min-height:88px; flex-direction:row; align-items:center; gap:12px; }
+  .suggest { border:1.5px solid var(--ink); border-radius:10px; margin:6px 0 0; overflow:hidden; background:var(--paper); }
+  .suggest-item { display:flex; flex-direction:column; align-items:flex-start; width:100%; text-align:left; border:0; border-bottom:1px solid var(--soft);
+    background:var(--paper); padding:10px 12px; font:inherit; cursor:pointer; }
+  .suggest-item:last-child { border-bottom:none; }
+  .suggest-item .t { font-weight:700; }
+  .suggest-item .s { color:var(--muted); font-size:14px; }
   .tile.pin svg { width:40px; height:40px; flex:none; }
   .freshcue { cursor:pointer; }
   .freshcue.busy { opacity:.7; }
@@ -1357,9 +1363,11 @@
     app.innerHTML = backLink(editing ? '#tool/workorders/' + w.id : '#tool/workorders', editing ? 'Work order' : 'Work orders') +
       '<h1>' + (editing ? 'Edit work order' : 'New work order') + '</h1>' +
       '<form id="woForm" class="card" autocomplete="off">' +
-      '<label class="field" for="woCustomer">Customer</label><input type="text" id="woCustomer" maxlength="120" value="' + v(w.customer) + '">' +
+      '<label class="field" for="woCustomer">Job Name</label><input type="text" id="woCustomer" maxlength="120" value="' + v(w.customer) + '" autocomplete="off">' +
+      '<div class="suggest hidden" id="woJobSuggest" role="listbox"></div>' +
       '<label class="field" for="woAddress">Job address</label><input type="text" id="woAddress" maxlength="200" placeholder="12 Main St, Fryeburg ME" value="' + v(w.address) + '">' +
-      '<div class="grid2"><div><label class="field" for="woContactName">Contact name</label><input type="text" id="woContactName" maxlength="80" value="' + v(w.contactName) + '"></div>' +
+      '<div class="grid2"><div><label class="field" for="woContactName">Contact name</label><input type="text" id="woContactName" maxlength="80" value="' + v(w.contactName) + '" autocomplete="off">' +
+      '<div class="suggest hidden" id="woContactSuggest" role="listbox"></div></div>' +
       '<div><label class="field" for="woContactPhone">Contact phone</label><input type="tel" id="woContactPhone" maxlength="20" value="' + v(w.contactPhone) + '"></div></div>' +
       '<label class="field" for="woDesc">Job description (scope)</label><textarea id="woDesc" rows="5" maxlength="3000" placeholder="What needs doing? Materials to bring?">' + v(w.description) + '</textarea>' +
       '<label class="field" for="woDate">Date</label><input type="date" id="woDate" value="' + v(w.date) + '">' +
@@ -1381,7 +1389,7 @@
         start: $('#woStart').value, end: $('#woEnd').value, notes: $('#woNotes').value,
         techs: $all('#woTechs input:checked').map(function (c) { return c.value; })
       };
-      if (!input.customer.trim()) { toast('Enter the customer.'); $('#woCustomer').focus(); return; }
+      if (!input.customer.trim()) { toast('Enter the job name.'); $('#woCustomer').focus(); return; }
       if (input.description.trim().length < 3) { toast('Describe the job.'); $('#woDesc').focus(); return; }
       var btn = $('#woSave'); btn.disabled = true; btn.textContent = 'Saving\u2026';
       (editing ? call('apiUpdateWorkOrder', w.id, input) : call('apiCreateWorkOrder', input)).then(function (r) {
@@ -1389,6 +1397,61 @@
         go('#tool/workorders/' + r.workOrder.id);
       }).catch(function (err) { btn.disabled = false; btn.textContent = editing ? 'Save changes' : 'Create work order'; fail(err); });
     };
+    wireWoSuggest();
+  }
+  function woSuggestList() {
+    return (S.woSuggest && S.woSuggest.jobs) || [];
+  }
+  function woMatch(q, fields) {
+    q = String(q || '').trim().toLowerCase();
+    if (!q) return [];
+    return woSuggestList().filter(function (j) {
+      return fields.some(function (f) { return String(j[f] || '').toLowerCase().indexOf(q) >= 0; });
+    }).slice(0, 8);
+  }
+  function drawSuggest(box, rows, onPick) {
+    if (!box) return;
+    if (!rows.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    box.innerHTML = rows.map(function (j, i) {
+      return '<button type="button" class="suggest-item" data-i="' + i + '"><span class="t">' + esc(j.name) + '</span>' +
+        (j.address || j.phone ? '<span class="s">' + esc([j.address, j.phone].filter(Boolean).join(' · ')) + '</span>' : '') + '</button>';
+    }).join('');
+    $all('.suggest-item', box).forEach(function (b) {
+      b.onclick = function () { onPick(rows[+b.getAttribute('data-i')]); box.classList.add('hidden'); };
+    });
+  }
+  function wireWoSuggest() {
+    var jobBox = $('#woJobSuggest'), contactBox = $('#woContactSuggest');
+    function fillJob(j) {
+      if (!j) return;
+      $('#woCustomer').value = j.name || '';
+      if (j.address) $('#woAddress').value = j.address;
+      if (j.contactName) $('#woContactName').value = j.contactName;
+      if (j.phone) $('#woContactPhone').value = j.phone;
+    }
+    function fillContact(j) {
+      if (!j) return;
+      $('#woContactName').value = j.contactName || j.name || '';
+      if (j.phone) $('#woContactPhone').value = j.phone;
+    }
+    if ($('#woCustomer')) $('#woCustomer').oninput = function () {
+      drawSuggest(jobBox, woMatch($('#woCustomer').value, ['name', 'address', 'contactName']), fillJob);
+    };
+    if ($('#woContactName')) $('#woContactName').oninput = function () {
+      drawSuggest(contactBox, woMatch($('#woContactName').value, ['contactName', 'name']), fillContact);
+    };
+    call('apiWorkOrderSuggest').then(function (d) {
+      S.woSuggest = d || { jobs: [] };
+      if ($('#woCustomer') && $('#woCustomer').value) {
+        drawSuggest(jobBox, woMatch($('#woCustomer').value, ['name', 'address', 'contactName']), fillJob);
+      }
+      if ($('#woContactName') && $('#woContactName').value) {
+        drawSuggest(contactBox, woMatch($('#woContactName').value, ['contactName', 'name']), fillContact);
+      }
+    }).catch(function () {
+      if (!S.woSuggest) S.woSuggest = { jobs: [] };
+    });
   }
 
   /* ================= Odds and Ends (v0.8) ================= */

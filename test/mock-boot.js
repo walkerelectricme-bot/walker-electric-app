@@ -110,6 +110,7 @@
       if (fn === 'apiBootstrap') return later(boot());
       if (fn === 'apiOddsList') return later({ open: [{ id: 'odd1', title: 'Shop lights', status: 'Open', description: 'Replace shop lights', addedLabel: TODAY, priority: 'Any time' }], verify: [], done: [], techs: [] });
       if (fn === 'apiWorkOrders') return later({ upcoming: [], recent: [], techs: [] });
+      if (fn === 'apiWorkOrderSuggest') return later({ jobs: [{ name: 'Oak Hill Farm', address: '9 Oak St, Lovell ME', contactName: 'Oak Hill Farm', phone: '207-555-0199' }] });
       return later({ ok: true });
     }
   };
